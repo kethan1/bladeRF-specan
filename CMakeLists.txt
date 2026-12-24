@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
@@ -17,8 +18,10 @@ if(SPECAN_SANITIZE)
 endif()
 
 find_package(Threads REQUIRED)
+find_package(glfw3 3.3 REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FFTW REQUIRED IMPORTED_TARGET fftw3f)
+pkg_check_modules(EPOXY REQUIRED IMPORTED_TARGET epoxy)
 pkg_check_modules(BLADERF REQUIRED IMPORTED_TARGET libbladeRF>=2.5)
 
 add_library(specan_options INTERFACE)
@@ -28,6 +31,12 @@ target_compile_options(specan_options INTERFACE -Wall -Wextra -Wpedantic -Wshado
 add_subdirectory(src/dsp)
 add_subdirectory(src/radio)
 add_subdirectory(src/engine)
+add_subdirectory(third_party)
+add_subdirectory(src/ui)
+
+add_executable(bladerf-specan src/main.cpp)
+target_link_libraries(bladerf-specan PRIVATE specan_ui)
+install(TARGETS bladerf-specan)
 
 include(CTest)
 if(BUILD_TESTING)
