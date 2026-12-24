@@ -19,16 +19,16 @@ constexpr float kNotMeasured = std::numeric_limits<float>::quiet_NaN();
 }  // namespace
 
 SweepProcessor::SweepProcessor(const SweepPlan& plan, const Settings& settings,
-                               const Stream& stream, SampleClock clock, TaskPool& pool,
-                               Publisher& publisher, StatusBoard& board)
+                               const SpectrumEstimator& estimator, const Stream& stream,
+                               SampleClock clock, TaskPool& pool, Publisher& publisher,
+                               StatusBoard& board)
     : plan_(plan),
       obscured_(settings.hide_dc ? std::optional(main_lobe_half_width(settings.window))
                                  : std::nullopt),
       blocks_(stream.blocks),
       history_(stream.format, clock),
       pool_(pool),
-      estimators_(pool.workers(),
-                  SpectrumEstimator(plan.fft_size, settings.window, full_scale(plan.rx.format))),
+      estimators_(pool.workers(), estimator),
       detectors_(pool.workers(), Detector(plan.fft_size)),
       hop_mean_(plan.fft_size),
       hop_peak_(plan.fft_size),

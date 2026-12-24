@@ -21,8 +21,9 @@ namespace specan {
 /// Assembles the measurements of individual hops into sweeps.
 class SweepProcessor {
 public:
-    SweepProcessor(const SweepPlan& plan, const Settings& settings, const Stream& stream,
-                   SampleClock clock, TaskPool& pool, Publisher& publisher, StatusBoard& board);
+    SweepProcessor(const SweepPlan& plan, const Settings& settings,
+                   const SpectrumEstimator& estimator, const Stream& stream, SampleClock clock,
+                   TaskPool& pool, Publisher& publisher, StatusBoard& board);
 
     /// Runs until the stream ends or stalls, beginning with a received block.
     void run(const Block& first, Channel<Dwell>& dwells);

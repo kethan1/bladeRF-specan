@@ -11,22 +11,21 @@ namespace {
 
 constexpr std::chrono::seconds kStallTimeout(1);
 
-FrameTeam make_team(TaskPool& pool, const RealtimeProcessor::Config& config) {
-    const auto& [plan, settings] = config;
-    const SpectrumEstimator estimator(plan.fft_size, settings.window, full_scale(plan.rx.format));
-    return {pool, estimator, settings.density};
+std::shared_ptr<const SpectrumEstimator> make_estimator(const RealtimePlan& plan,
+                                                        const Settings& settings) {
+    return std::make_shared<const SpectrumEstimator>(plan.fft_size, settings.window,
+                                                     full_scale(plan.rx.format));
 }
 
-bool need_the_same_team(const RealtimeProcessor::Config& a, const RealtimeProcessor::Config& b) {
-    return a.plan.fft_size == b.plan.fft_size && a.settings.window == b.settings.window &&
-           a.settings.density == b.settings.density;
+FrameTeam make_team(TaskPool& pool, const RealtimeProcessor::Config& config) {
+    return {pool, *config.estimator, config.settings.density};
 }
 
 /// Reduces a spectrum to its visible part and converts it to decibels.
 void finish(std::vector<float>& power, const RealtimeProcessor::Config& config) {
-    const auto& [plan, settings] = config;
-    if (settings.hide_dc) {
-        bridge(power, plan.fft_size / 2, main_lobe_half_width(settings.window));
+    const RealtimePlan& plan = config.plan;
+    if (config.settings.hide_dc) {
+        bridge(power, plan.fft_size / 2, main_lobe_half_width(config.settings.window));
     }
     const auto visible = power.begin() + static_cast<std::ptrdiff_t>(plan.first_visible);
     std::copy_n(visible, plan.visible_bins, power.begin());
@@ -35,6 +34,18 @@ void finish(std::vector<float>& power, const RealtimeProcessor::Config& config) 
 }
 
 }  // namespace
+
+RealtimeProcessor::Config::Config(const RealtimePlan& new_plan, const Settings& new_settings)
+    : plan(new_plan), settings(new_settings), estimator(make_estimator(plan, settings)) {}
+
+RealtimeProcessor::Config::Config(const RealtimePlan& new_plan, const Settings& new_settings,
+                                  const Config& previous)
+    : plan(new_plan), settings(new_settings) {
+    const bool same = plan.rx.format == previous.plan.rx.format &&
+                      plan.fft_size == previous.plan.fft_size &&
+                      settings.window == previous.settings.window;
+    estimator = same ? previous.estimator : make_estimator(plan, settings);
+}
 
 RealtimeProcessor::RealtimeProcessor(Config config, const Stream& stream, SampleClock clock,
                                      TaskPool& pool, Publisher& publisher, StatusBoard& board)
@@ -74,7 +85,8 @@ void RealtimeProcessor::handle(Resume& resume) {
     publish();
     held_from_.reset();
     cursor_ = std::max(cursor_, resume.position);
-    if (!need_the_same_team(config_, resume.config)) {
+    if (config_.estimator != resume.config.estimator ||
+        config_.settings.density != resume.config.settings.density) {
         team_ = make_team(pool_, resume.config);
     }
     config_ = std::move(resume.config);

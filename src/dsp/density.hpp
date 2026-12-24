@@ -35,7 +35,7 @@ public:
 
     std::size_t columns() const { return counts_.size() / kLevels; }
 
-    /// Counts for each column in ascending frequency, `kLevels` apiece.
+    /// Counts for all columns in ascending frequency, repeated for every level.
     std::span<const std::uint32_t> counts() const { return counts_; }
 
     void clear() { std::ranges::fill(counts_, 0U); }
@@ -48,7 +48,9 @@ private:
 
 /// Collects the counts for a `Density`.
 ///
-/// Its narrow counters keep the cells in use within the processor's cache.
+/// This is the most demanding part of the analysis for the memory. Narrow counters
+/// and rows that are a little longer than necessary, so that they do not compete
+/// for the same lines, keep the cells in use within the processor's cache.
 class DensityCounter {
 public:
     explicit DensityCounter(std::size_t bins);
@@ -60,11 +62,16 @@ public:
     void move_into(Density& density);
 
 private:
+    /// Counts consecutive bins into the columns from `first` to before `last`.
+    void count(const std::uint8_t* level, std::size_t first, std::size_t last);
     void move_recent(Density& density);
 
+    std::size_t columns_;
+    std::size_t bins_per_column_;
+    std::size_t stride_;
+    /// Rows of counters for all columns, one for every level.
     std::vector<std::uint16_t> recent_;
     std::vector<std::uint8_t> levels_;
-    std::size_t bins_per_column_;
     /// Upper limit of any recent counter.
     std::size_t highest_ = 0;
     /// Counts moved out of the way before a recent counter could overflow.

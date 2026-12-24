@@ -15,31 +15,32 @@
 
 namespace specan::kernels {
 
-// The loops below work on restrict-qualified pointers because the compiler has
-// to assume that spans overlap.
+namespace {
+
+// Spans may overlap as far as the compiler knows. It only believes otherwise when
+// restricted pointers are parameters, hence the separate function.
+template <typename T>
+[[gnu::always_inline]] inline void multiply(const Iq<T>* __restrict samples,
+                                            const float* __restrict window, float* __restrict frame,
+                                            std::size_t size) {
+    for (std::size_t n = 0; n < size; ++n) {
+        frame[2 * n] = static_cast<float>(samples[n].i) * window[n];
+        frame[2 * n + 1] = static_cast<float>(samples[n].q) * window[n];
+    }
+}
+
+}  // namespace
 
 SPECAN_MULTIVERSION
 void apply_window(std::span<const Iq<std::int8_t>> samples, std::span<const float> window,
                   std::span<std::complex<float>> frame) {
-    const auto* __restrict in = samples.data();
-    const float* __restrict w = window.data();
-    auto* __restrict out = reinterpret_cast<float*>(frame.data());
-    for (std::size_t n = 0; n < samples.size(); ++n) {
-        out[2 * n] = static_cast<float>(in[n].i) * w[n];
-        out[2 * n + 1] = static_cast<float>(in[n].q) * w[n];
-    }
+    multiply(samples.data(), window.data(), reinterpret_cast<float*>(frame.data()), samples.size());
 }
 
 SPECAN_MULTIVERSION
 void apply_window(std::span<const Iq<std::int16_t>> samples, std::span<const float> window,
                   std::span<std::complex<float>> frame) {
-    const auto* __restrict in = samples.data();
-    const float* __restrict w = window.data();
-    auto* __restrict out = reinterpret_cast<float*>(frame.data());
-    for (std::size_t n = 0; n < samples.size(); ++n) {
-        out[2 * n] = static_cast<float>(in[n].i) * w[n];
-        out[2 * n + 1] = static_cast<float>(in[n].q) * w[n];
-    }
+    multiply(samples.data(), window.data(), reinterpret_cast<float*>(frame.data()), samples.size());
 }
 
 SPECAN_MULTIVERSION

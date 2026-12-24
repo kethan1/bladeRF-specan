@@ -9,7 +9,7 @@ namespace specan {
 namespace {
 
 /// Bounds the search for the fastest algorithm.
-constexpr double kPlanningSeconds = 0.05;
+constexpr double kPlanningSeconds = 1.0;
 
 /// Only executing plans is thread-safe in FFTW.
 std::mutex& planner_mutex() {

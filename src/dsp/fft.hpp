@@ -16,6 +16,8 @@ class Fft {
 public:
     enum class Direction { kForward, kBackward };
 
+    /// Tries out algorithms for up to a second when a size is used for the first
+    /// time, so this should not happen while samples are waiting.
     explicit Fft(std::size_t size, Direction direction = Direction::kForward);
     ~Fft();
 

@@ -143,7 +143,7 @@ TEST_CASE("density columns are ordered by frequency") {
     counter.move_into(density);
     const std::array<std::size_t, 4> expected = {8, 12, 0, 4};
     for (std::size_t column = 0; column < 4; ++column) {
-        CHECK(density.counts()[column * Density::kLevels + expected[column]] == 1);
+        CHECK(density.counts()[expected[column] * 4 + column] == 1);
     }
 }
 

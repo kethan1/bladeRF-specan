@@ -18,8 +18,13 @@ namespace specan {
 class RealtimeProcessor {
 public:
     struct Config {
+        Config(const RealtimePlan& new_plan, const Settings& new_settings);
+        /// Shares what the configurations have in common.
+        Config(const RealtimePlan& new_plan, const Settings& new_settings, const Config& previous);
+
         RealtimePlan plan;
         Settings settings;
+        std::shared_ptr<const SpectrumEstimator> estimator;
     };
 
     /// The radio is being retuned from this position on.

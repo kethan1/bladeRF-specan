@@ -124,11 +124,13 @@ TEST_CASE("density maps count every sample") {
     Engine engine(with_span(Span::around(kCarrier, 10e6)), simulate, [] {});
     const auto spectrum = next(engine);
     REQUIRE(spectrum->density);
-    const auto counts = spectrum->density->density.counts();
-    for (std::size_t first = 0; first < counts.size(); first += Density::kLevels) {
-        const auto column = counts.subspan(first, Density::kLevels);
-        REQUIRE(std::accumulate(column.begin(), column.end(), 0U) ==
-                spectrum->density->samples_per_column);
+    const Density& density = spectrum->density->density;
+    for (std::size_t column = 0; column < density.columns(); ++column) {
+        std::uint32_t total = 0;
+        for (std::size_t level = 0; level < Density::kLevels; ++level) {
+            total += density.counts()[level * density.columns() + column];
+        }
+        REQUIRE(total == spectrum->density->samples_per_column);
     }
 }
 

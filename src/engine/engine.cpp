@@ -158,6 +158,8 @@ void Engine::operate() {
 }
 
 Engine::Flow Engine::observe(Radio& radio, const RealtimePlan& plan) {
+    // Preparing the analysis takes a while, so it has to happen first.
+    RealtimeProcessor::Config config(plan, settings_);
     radio.configure(plan.rx, {}, [](std::size_t) {});
     radio.tune(plan.center);
     radio.set_gain(settings_.gain);
@@ -170,13 +172,10 @@ Engine::Flow Engine::observe(Radio& radio, const RealtimePlan& plan) {
     RunningRadio running(radio);
     const SampleClock clock = running.clock();
 
-    processor.emplace(RealtimeProcessor::Config{plan, settings_}, running.stream(), clock, pool_,
-                      publisher_, board_);
+    processor.emplace(config, running.stream(), clock, pool_, publisher_, board_);
     thread.start([&, first = running.first_block()] { processor->run(first, events); });
     report(Status::Running{});
 
-    Settings applied = settings_;
-    std::uint64_t center = plan.center;
     for (;;) {
         switch (wait_for_change(kHealthCheckInterval)) {
             case Change::kClosed:
@@ -197,7 +196,10 @@ Engine::Flow Engine::observe(Radio& radio, const RealtimePlan& plan) {
             running.stop();
             return Flow::kContinue;
         }
-        if (settings_.gain != applied.gain) {
+        const std::uint64_t center = config.plan.center;
+        const bool gain_changed = settings_.gain != config.settings.gain;
+        config = {*next, settings_, config};
+        if (gain_changed) {
             radio.set_gain(settings_.gain);
         }
         std::uint64_t resume = 0;
@@ -206,14 +208,13 @@ Engine::Flow Engine::observe(Radio& radio, const RealtimePlan& plan) {
             radio.tune(next->center);
             resume = clock.samples(radio.timestamp()) + settle_samples(settings_, next->rx);
         }
-        events.push(RealtimeProcessor::Resume{resume, {*next, settings_}});
+        events.push(RealtimeProcessor::Resume{resume, config});
         board_.update([&](Status& status) { status.plan = *next; });
-        applied = settings_;
-        center = next->center;
     }
 }
 
 Engine::Flow Engine::sweep(Radio& radio, const SweepPlan& plan) {
+    const SpectrumEstimator estimator(plan.fft_size, settings_.window, full_scale(plan.rx.format));
     std::vector<std::uint64_t> hops;
     hops.reserve(plan.hops.size());
     std::ranges::transform(plan.hops, std::back_inserter(hops), &SweepPlan::Hop::center);
@@ -228,8 +229,8 @@ Engine::Flow Engine::sweep(Radio& radio, const SweepPlan& plan) {
     ProcessorThread thread;
     RunningRadio running(radio);
 
-    processor.emplace(plan, settings_, running.stream(), running.clock(), pool_, publisher_,
-                      board_);
+    processor.emplace(plan, settings_, estimator, running.stream(), running.clock(), pool_,
+                      publisher_, board_);
     thread.start([&, first = running.first_block()] { processor->run(first, dwells); });
     report(Status::Running{});
 

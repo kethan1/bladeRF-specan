@@ -7,11 +7,18 @@
 #include "dsp/kernels.hpp"
 
 namespace specan {
+namespace {
+
+constexpr std::size_t kRowPadding = 16;
+
+}  // namespace
 
 DensityCounter::DensityCounter(std::size_t bins)
-    : recent_(Density::columns_for(bins) * Density::kLevels),
-      levels_(bins),
-      bins_per_column_(bins / Density::columns_for(bins)) {}
+    : columns_(Density::columns_for(bins)),
+      bins_per_column_(bins / columns_),
+      stride_(columns_ + kRowPadding),
+      recent_(stride_ * Density::kLevels),
+      levels_(bins) {}
 
 void DensityCounter::add(std::span<const float> power) {
     assert(power.size() == levels_.size());
@@ -24,19 +31,19 @@ void DensityCounter::add(std::span<const float> power) {
     highest_ += bins_per_column_;
 
     kernels::find_density_levels(power, levels_);
-    const std::size_t half = levels_.size() / 2;
-    std::uint16_t* column = recent_.data();
-    const auto count = [&](std::span<const std::uint8_t> levels) {
-        for (std::size_t first = 0; first < levels.size(); first += bins_per_column_) {
-            for (std::size_t bin = first; bin < first + bins_per_column_; ++bin) {
-                ++column[levels[bin]];
-            }
-            column += Density::kLevels;
+    // The spectrum begins with the positive frequencies, the upper half of the
+    // columns.
+    const std::size_t half = columns_ / 2;
+    count(levels_.data(), half, columns_);
+    count(levels_.data() + levels_.size() / 2, 0, half);
+}
+
+void DensityCounter::count(const std::uint8_t* level, std::size_t first, std::size_t last) {
+    for (std::uint16_t* column = &recent_[first]; column != &recent_[last]; ++column) {
+        for (std::size_t bin = 0; bin < bins_per_column_; ++bin) {
+            ++column[*level++ * stride_];
         }
-    };
-    const std::span<const std::uint8_t> levels = levels_;
-    count(levels.subspan(half));
-    count(levels.first(half));
+    }
 }
 
 void DensityCounter::move_into(Density& density) {
@@ -49,7 +56,10 @@ void DensityCounter::move_into(Density& density) {
 }
 
 void DensityCounter::move_recent(Density& density) {
-    kernels::move_counts(recent_, density.counts_);
+    for (std::size_t level = 0; level < Density::kLevels; ++level) {
+        kernels::move_counts(std::span(recent_).subspan(level * stride_, columns_),
+                             std::span(density.counts_).subspan(level * columns_, columns_));
+    }
     highest_ = 0;
 }
 
