@@ -38,6 +38,9 @@ add_executable(bladerf-specan src/main.cpp)
 target_link_libraries(bladerf-specan PRIVATE specan_ui)
 install(TARGETS bladerf-specan)
 
+add_executable(throughput EXCLUDE_FROM_ALL tools/throughput.cpp)
+target_link_libraries(throughput PRIVATE specan_engine)
+
 include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)
