@@ -176,7 +176,9 @@ std::vector<std::complex<float>> modulated(const Scene::Emitter& emitter, double
     const double occupied = std::max(emitter.bandwidth() / bin, 1.0);
     const float level = amplitude(emitter.level) / static_cast<float>(std::sqrt(occupied));
 
-    for (std::size_t n = 0; n < LOOP_SIZE; ++n) {
+    // Since the waveform repeats, a component at DC would pass for an offset of the receiver.
+    spectrum[0] = 0.0F;
+    for (std::size_t n = 1; n < LOOP_SIZE; ++n) {
         const double index = static_cast<double>(n) - (n < LOOP_SIZE / 2 ? 0.0 : LOOP_SIZE);
         const bool occupied_bin = std::abs(index * bin - offset) <= emitter.bandwidth() / 2.0;
         spectrum[n] = occupied_bin ? random.normal() * level : 0.0F;

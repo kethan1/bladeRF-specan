@@ -4,7 +4,7 @@ A native spectrum analyzer for the [bladeRF](https://www.nuand.com) x40, x115 an
 
 - Receives up to 55 MHz in real time with 12-bit samples, or 98 MHz with 8-bit samples on the 2.0 micro, without gaps
 - Sweeps everything beyond that. The FPGA retunes at exact samples, so a sweep never waits for USB
-- Live, average, max hold and min hold traces, waterfall, zoom, peak labels
+- Live, average, max hold and min hold traces, density, waterfall, zoom, peak labels
 - Several frequency ranges side by side
 - Marks the bands of cellular networks, Wi-Fi, broadcast, aviation and others for the US and Europe, and scans only those if you like
 - Records at full resolution and plays back with seeking
