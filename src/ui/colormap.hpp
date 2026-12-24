@@ -8,17 +8,17 @@
 
 namespace specan {
 
-/// Perceptually uniform colour scales whose lightness rises with the value.
-enum class Colormap { kInferno, kViridis, kGray };
+// Perceptually uniform color scales whose lightness rises with the value.
+enum class Colormap { inferno, viridis, gray };
 
-inline constexpr std::array kColormaps = {Colormap::kInferno, Colormap::kViridis, Colormap::kGray};
-inline constexpr std::size_t kColorTableSize = 256;
+inline constexpr std::array COLORMAPS = {Colormap::inferno, Colormap::viridis, Colormap::gray};
+inline constexpr std::size_t COLOR_TABLE_SIZE = 256;
 
 std::string_view name(Colormap map);
 
-/// Color for a value between zero and one.
+// Color for a value between zero and one.
 ImU32 color(Colormap map, float value);
 
-std::array<ImU32, kColorTableSize> color_table(Colormap map);
+std::array<ImU32, COLOR_TABLE_SIZE> color_table(Colormap map);
 
-}  // namespace specan
+} // namespace specan

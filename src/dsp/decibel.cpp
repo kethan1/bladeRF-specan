@@ -27,4 +27,4 @@ void bridge(std::span<float> power, std::size_t center, std::size_t half_width) 
     }
 }
 
-}  // namespace specan
+} // namespace specan

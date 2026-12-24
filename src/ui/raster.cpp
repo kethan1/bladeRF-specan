@@ -67,13 +67,11 @@ GlObject link(std::span<const unsigned char> fragment_shader) {
     return program;
 }
 
-}  // namespace
+} // namespace
 
 Raster::Raster(std::span<const unsigned char> fragment_shader,
                std::initializer_list<TextureFormat> textures)
-    : program_(link(fragment_shader)),
-      vertices_(make_vertex_array()),
-      target_(make_texture()),
+    : program_(link(fragment_shader)), vertices_(make_vertex_array()), target_(make_texture()),
       framebuffer_(make_framebuffer()) {
     glUseProgram(program_.id());
     for (const TextureFormat& format : textures) {
@@ -135,4 +133,4 @@ void Raster::resize(int width, int height) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-}  // namespace specan
+} // namespace specan

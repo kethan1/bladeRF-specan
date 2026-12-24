@@ -15,7 +15,7 @@ using namespace specan;
 
 namespace {
 
-constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
 
 Spectrum spectrum(const std::vector<float>& levels) {
     Spectrum result;
@@ -27,7 +27,7 @@ Spectrum spectrum(const std::vector<float>& levels) {
     return result;
 }
 
-}  // namespace
+} // namespace
 
 TEST_CASE("frequencies are parsed the way people write them") {
     CHECK(units::parse_frequency("2.4G") == doctest::Approx(2.4e9));
@@ -48,9 +48,9 @@ TEST_CASE("frequencies are written with fitting precision") {
 }
 
 TEST_CASE("bandwidths are written with three digits") {
-    CHECK(units::format_bandwidth(22'500.0) == "22.5 kHz");
+    CHECK(units::format_bandwidth(22'500.0) == "22.5 HZ");
     CHECK(units::format_bandwidth(61.44e6) == "61.4 MHz");
-    CHECK(units::format_bandwidth(999.9) == "1.00 kHz");
+    CHECK(units::format_bandwidth(999.9) == "1.00 HZ");
     CHECK(units::format_bandwidth(-9e6) == "-9.00 MHz");
     CHECK(units::format_bandwidth(7.0) == "7 Hz");
 }
@@ -76,7 +76,7 @@ TEST_CASE("fitted levels contain the noise floor and the strongest signal") {
     CHECK(fitted->top == -20.0F);
     CHECK(fitted->bottom() == -120.0F);
 
-    levels.push_back(kNaN);
+    levels.push_back(NOT_A_NUMBER);
     CHECK_FALSE(Levels::fitting(levels));
     CHECK_FALSE(Levels::fitting({}));
 }
@@ -94,13 +94,13 @@ TEST_CASE("bins are found by frequency") {
 
 TEST_CASE("holds keep extremes and ignore missing bins") {
     Traces traces;
-    traces.update(spectrum({-50.0F, kNaN}));
+    traces.update(spectrum({-50.0F, NOT_A_NUMBER}));
     traces.update(spectrum({-70.0F, -90.0F}));
-    traces.update(spectrum({-60.0F, kNaN}));
-    CHECK(traces.levels(TraceKind::kMaxHold)[0] == -50.0F);
-    CHECK(traces.levels(TraceKind::kMinHold)[0] == -70.0F);
-    CHECK(traces.levels(TraceKind::kMaxHold)[1] == -90.0F);
-    CHECK(traces.levels(TraceKind::kLive)[0] == -60.0F);
+    traces.update(spectrum({-60.0F, NOT_A_NUMBER}));
+    CHECK(traces.levels(TraceKind::max_hold)[0] == -50.0F);
+    CHECK(traces.levels(TraceKind::min_hold)[0] == -70.0F);
+    CHECK(traces.levels(TraceKind::max_hold)[1] == -90.0F);
+    CHECK(traces.levels(TraceKind::live)[0] == -60.0F);
     CHECK_FALSE(traces.level_at(110.0));
 }
 
@@ -108,8 +108,8 @@ TEST_CASE("changing the frequencies starts traces over") {
     Traces traces;
     traces.update(spectrum({-10.0F, -10.0F}));
     traces.update(spectrum({-80.0F, -80.0F, -80.0F}));
-    CHECK(traces.levels(TraceKind::kMaxHold)[0] == -80.0F);
-    CHECK(traces.levels(TraceKind::kAverage)[0] == doctest::Approx(-80.0).epsilon(1e-3));
+    CHECK(traces.levels(TraceKind::max_hold)[0] == -80.0F);
+    CHECK(traces.levels(TraceKind::average)[0] == doctest::Approx(-80.0).epsilon(1e-3));
 }
 
 TEST_CASE("markers step between signals and skip noise") {
@@ -121,11 +121,11 @@ TEST_CASE("markers step between signals and skip noise") {
     REQUIRE(markers.frequencies().size() == 1);
     CHECK(markers.frequencies()[0] == 110.0);
 
-    markers.step(traces, Markers::Direction::kHigher);
+    markers.step(traces, Markers::Direction::higher);
     CHECK(markers.frequencies()[0] == 160.0);
-    markers.step(traces, Markers::Direction::kHigher);
+    markers.step(traces, Markers::Direction::higher);
     CHECK(markers.frequencies()[0] == 160.0);
-    markers.step(traces, Markers::Direction::kLower);
+    markers.step(traces, Markers::Direction::lower);
     CHECK(markers.frequencies()[0] == 110.0);
 }
 
@@ -139,8 +139,8 @@ TEST_CASE("placing moves the active marker") {
     CHECK(markers.frequencies()[1] == 2.0);
 }
 
-TEST_CASE("lightness rises along every colour map") {
-    for (const Colormap map : kColormaps) {
+TEST_CASE("lightness rises along every color map") {
+    for (const Colormap map : COLORMAPS) {
         CAPTURE(name(map));
         const auto lightness = [&](int step) {
             const ImVec4 c =

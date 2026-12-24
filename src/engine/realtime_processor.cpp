@@ -9,7 +9,7 @@
 namespace specan {
 namespace {
 
-constexpr std::chrono::seconds kStallTimeout(1);
+constexpr std::chrono::seconds STALL_TIMEOUT(1);
 
 std::shared_ptr<const SpectrumEstimator> make_estimator(const RealtimePlan& plan,
                                                         const Settings& settings) {
@@ -21,7 +21,7 @@ FrameTeam make_team(TaskPool& pool, const RealtimeProcessor::Config& config) {
     return {pool, *config.estimator, config.settings.density};
 }
 
-/// Reduces a spectrum to its visible part and converts it to decibels.
+// Reduces a spectrum to its visible part and converts it to decibels.
 void finish(std::vector<float>& power, const RealtimeProcessor::Config& config) {
     const RealtimePlan& plan = config.plan;
     if (config.settings.hide_dc) {
@@ -33,7 +33,7 @@ void finish(std::vector<float>& power, const RealtimeProcessor::Config& config) 
     to_decibels(power);
 }
 
-}  // namespace
+} // namespace
 
 RealtimeProcessor::Config::Config(const RealtimePlan& new_plan, const Settings& new_settings)
     : plan(new_plan), settings(new_settings), estimator(make_estimator(plan, settings)) {}
@@ -49,24 +49,20 @@ RealtimeProcessor::Config::Config(const RealtimePlan& new_plan, const Settings& 
 
 RealtimeProcessor::RealtimeProcessor(Config config, const Stream& stream, SampleClock clock,
                                      TaskPool& pool, Publisher& publisher, StatusBoard& board)
-    : config_(std::move(config)),
-      blocks_(stream.blocks),
-      pool_(pool),
-      team_(make_team(pool, config_)),
-      history_(stream.format, clock),
-      publisher_(publisher),
+    : config_(std::move(config)), blocks_(stream.blocks), pool_(pool),
+      team_(make_team(pool, config_)), history_(stream.format, clock), publisher_(publisher),
       meter_(board) {}
 
 void RealtimeProcessor::run(const Block& first, Events& events) {
     history_.push(first);
-    while (const auto block = blocks_->pop_for(kStallTimeout)) {
+    while (const auto block = blocks_->pop_for(STALL_TIMEOUT)) {
         const auto started = std::chrono::steady_clock::now();
         const std::uint64_t end = history_.end();
         history_.push(*block);
         meter_.count_signal(history_.end() - end, history_.take_lost());
 
-        // Retuning is announced before it happens, so looking for events after
-        // receiving samples never misses one that affects them.
+        // Retuning is announced before it happens, so looking for events after receiving samples
+        // never misses one that affects them.
         while (auto event = events.try_pop()) {
             std::visit([this](auto& e) { handle(e); }, *event);
         }
@@ -94,13 +90,13 @@ void RealtimeProcessor::handle(Resume& resume) {
 
 void RealtimeProcessor::process() {
     // Signal time worth waking other threads for.
-    constexpr std::chrono::milliseconds kBatch(2);
+    constexpr std::chrono::milliseconds BATCH(2);
 
     const std::uint64_t newest = history_.end();
     for (const History::Run& run : history_.runs()) {
         // Only the newest run can still grow into a full batch.
         const bool growing = run.end() == newest && !held_from_;
-        process(run, growing ? frames_in(kBatch) : 1);
+        process(run, growing ? frames_in(BATCH) : 1);
     }
     history_.discard_before(held_from_ ? newest : cursor_);
 }
@@ -179,4 +175,4 @@ std::uint64_t RealtimeProcessor::hop() const {
     return config_.plan.fft_size * unshared / 100;
 }
 
-}  // namespace specan
+} // namespace specan

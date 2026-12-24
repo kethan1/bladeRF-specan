@@ -37,4 +37,4 @@ void Detector::read(std::span<float> mean, std::span<float> peak) const {
     }
 }
 
-}  // namespace specan
+} // namespace specan

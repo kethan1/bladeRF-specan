@@ -43,10 +43,10 @@ void History::discard_before(std::uint64_t position) {
 void History::Run::load(SpectrumEstimator& estimator, std::uint64_t position) const {
     assert(start() <= position && position + estimator.size() <= end());
     switch (format_.sample) {
-        case SampleFormat::kSc16Q11:
-            return load_as<std::int16_t>(estimator, position);
-        case SampleFormat::kSc8Q7:
-            return load_as<std::int8_t>(estimator, position);
+    case SampleFormat::sc16_q11:
+        return load_as<std::int16_t>(estimator, position);
+    case SampleFormat::sc8_q7:
+        return load_as<std::int8_t>(estimator, position);
     }
 }
 
@@ -65,4 +65,4 @@ void History::Run::load_as(SpectrumEstimator& estimator, std::uint64_t position)
     }
 }
 
-}  // namespace specan
+} // namespace specan

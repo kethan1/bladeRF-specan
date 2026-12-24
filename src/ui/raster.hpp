@@ -10,9 +10,9 @@
 
 namespace specan {
 
-/// Owns an OpenGL object.
+// Owns an OpenGL object.
 class GlObject {
-public:
+  public:
     using Deleter = void (*)(GLuint);
 
     GlObject(GLuint id, Deleter deleter) : id_(id), deleter_(deleter) {}
@@ -30,16 +30,18 @@ public:
         return *this;
     }
 
-    GLuint id() const { return id_; }
+    [[nodiscard]] GLuint id() const {
+        return id_;
+    }
 
-private:
+  private:
     GLuint id_;
     Deleter deleter_;
 };
 
-/// Draws a rectangle using a fragment shader that reads data from textures.
+// Draws a rectangle using a fragment shader that reads data from textures.
 class Raster {
-public:
+  public:
     struct TextureFormat {
         const char* uniform;
         GLint internal;
@@ -56,13 +58,13 @@ public:
     Raster(std::span<const unsigned char> fragment_shader,
            std::initializer_list<TextureFormat> textures);
 
-    /// Overwrites the beginning of consecutive rows.
+    // Overwrites the beginning of consecutive rows.
     void upload(std::size_t texture, int first_row, int width, int rows, const void* texels);
 
-    /// Adds the rectangle between two screen positions to a draw list.
+    // Adds the rectangle between two screen positions to a draw list.
     void draw(ImDrawList& list, ImVec2 min, ImVec2 max, std::initializer_list<Uniform> uniforms);
 
-private:
+  private:
     struct Texture {
         TextureFormat format;
         GlObject object;
@@ -79,4 +81,4 @@ private:
     int height_ = 0;
 };
 
-}  // namespace specan
+} // namespace specan

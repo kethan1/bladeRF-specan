@@ -11,10 +11,9 @@
 namespace specan::units {
 namespace {
 
-constexpr std::array kUnits = {Unit{1e9, "GHz"}, Unit{1e6, "MHz"}, Unit{1e3, "kHz"},
-                               Unit{1.0, "Hz"}};
+constexpr std::array UNITS = {Unit{1e9, "GHz"}, Unit{1e6, "MHz"}, Unit{1e3, "HZ"}, Unit{1.0, "Hz"}};
 
-constexpr std::array<std::pair<char, double>, 3> kPrefixes = {{{'g', 1e9}, {'m', 1e6}, {'k', 1e3}}};
+constexpr std::array<std::pair<char, double>, 3> PREFIXES = {{{'g', 1e9}, {'m', 1e6}, {'k', 1e3}}};
 
 std::string_view trim(std::string_view text) {
     const auto is_space = [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
@@ -27,12 +26,12 @@ std::string_view trim(std::string_view text) {
     return text;
 }
 
-}  // namespace
+} // namespace
 
 Unit unit_for(double hz) {
     const auto fits = [&](const Unit& unit) { return std::abs(hz) >= unit.hertz; };
-    const auto unit = std::ranges::find_if(kUnits, fits);
-    return unit == kUnits.end() ? kUnits.back() : *unit;
+    const auto unit = std::ranges::find_if(UNITS, fits);
+    return unit == UNITS.end() ? UNITS.back() : *unit;
 }
 
 int decimals(const Unit& unit, double resolution) {
@@ -51,7 +50,7 @@ std::optional<double> parse_frequency(std::string_view text) {
         number.remove_suffix(2);
         unit = 1.0;
     }
-    for (const auto& [letter, factor] : kPrefixes) {
+    for (const auto& [letter, factor] : PREFIXES) {
         if (number.ends_with(letter)) {
             number.remove_suffix(1);
             unit = factor;
@@ -88,4 +87,4 @@ std::string format_bandwidth(double hz) {
     return std::format("{:.{}f} {}", value, digits, unit.name);
 }
 
-}  // namespace specan::units
+} // namespace specan::units

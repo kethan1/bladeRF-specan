@@ -5,7 +5,7 @@
 namespace specan::theme {
 namespace {
 
-constexpr float kFontSize = 15.0F;
+constexpr float FONT_SIZE = 15.0F;
 
 ImVec4 with_alpha(ImU32 color, float alpha) {
     ImVec4 result = ImGui::ColorConvertU32ToFloat4(color);
@@ -18,10 +18,10 @@ void load_font() {
     config.FontDataOwnedByAtlas = false;
     const auto font = specan_assets::Roboto_Regular_ttf;
     ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(font.data()),
-                                               static_cast<int>(font.size()), kFontSize, &config);
+                                               static_cast<int>(font.size()), FONT_SIZE, &config);
 }
 
-}  // namespace
+} // namespace
 
 void apply(float scale) {
     load_font();
@@ -38,31 +38,31 @@ void apply(float scale) {
     style.ScaleAllSizes(scale);
     style.FontScaleDpi = scale;
 
-    constexpr ImU32 kControl = IM_COL32(0x2a, 0x2c, 0x31, 0xff);
-    constexpr ImU32 kControlHovered = IM_COL32(0x38, 0x3b, 0x42, 0xff);
-    constexpr ImU32 kAccent = IM_COL32(0x33, 0x8c, 0xed, 0xff);
+    constexpr ImU32 CONTROL = IM_COL32(0x2a, 0x2c, 0x31, 0xff);
+    constexpr ImU32 CONTROL_HOVERED = IM_COL32(0x38, 0x3b, 0x42, 0xff);
+    constexpr ImU32 ACCENT = IM_COL32(0x33, 0x8c, 0xed, 0xff);
     const auto set = [&](ImGuiCol target, ImU32 color, float alpha = 1.0F) {
         style.Colors[target] = with_alpha(color, alpha);
     };
-    set(ImGuiCol_Text, kLabel);
-    set(ImGuiCol_TextDisabled, kMuted);
-    set(ImGuiCol_WindowBg, kSurface);
-    set(ImGuiCol_ChildBg, kPanel);
-    set(ImGuiCol_PopupBg, kPanel);
-    set(ImGuiCol_FrameBg, kControl);
-    set(ImGuiCol_FrameBgHovered, kControlHovered);
-    set(ImGuiCol_FrameBgActive, kControlHovered);
-    set(ImGuiCol_Button, kControl);
-    set(ImGuiCol_ButtonHovered, kControlHovered);
-    set(ImGuiCol_ButtonActive, kAccent, 0.6F);
-    set(ImGuiCol_Header, kAccent, 0.35F);
-    set(ImGuiCol_HeaderHovered, kAccent, 0.5F);
-    set(ImGuiCol_HeaderActive, kAccent, 0.6F);
-    set(ImGuiCol_CheckMark, kInk);
+    set(ImGuiCol_Text, LABEL);
+    set(ImGuiCol_TextDisabled, MUTED);
+    set(ImGuiCol_WindowBg, SURFACE);
+    set(ImGuiCol_ChildBg, PANEL);
+    set(ImGuiCol_PopupBg, PANEL);
+    set(ImGuiCol_FrameBg, CONTROL);
+    set(ImGuiCol_FrameBgHovered, CONTROL_HOVERED);
+    set(ImGuiCol_FrameBgActive, CONTROL_HOVERED);
+    set(ImGuiCol_Button, CONTROL);
+    set(ImGuiCol_ButtonHovered, CONTROL_HOVERED);
+    set(ImGuiCol_ButtonActive, ACCENT, 0.6F);
+    set(ImGuiCol_Header, ACCENT, 0.35F);
+    set(ImGuiCol_HeaderHovered, ACCENT, 0.5F);
+    set(ImGuiCol_HeaderActive, ACCENT, 0.6F);
+    set(ImGuiCol_CheckMark, INK);
     set(ImGuiCol_SliderGrab, IM_COL32(0x55, 0x5a, 0x64, 0xff));
     set(ImGuiCol_SliderGrabActive, IM_COL32(0x6a, 0x70, 0x7c, 0xff));
-    set(ImGuiCol_ScrollbarBg, kPanel);
-    set(ImGuiCol_NavCursor, kAccent);
+    set(ImGuiCol_ScrollbarBg, PANEL);
+    set(ImGuiCol_NavCursor, ACCENT);
 }
 
-}  // namespace specan::theme
+} // namespace specan::theme

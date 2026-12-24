@@ -7,18 +7,18 @@
 namespace specan {
 namespace {
 
-/// Contribution of a new spectrum relative to what is already shown.
-constexpr float kWeight = 0.05F;
+// Contribution of a new spectrum relative to what is already shown.
+constexpr float WEIGHT = 0.05F;
 
-constexpr std::size_t kShareTexture = 0;
-constexpr std::size_t kColorTexture = 1;
+constexpr std::size_t SHARE_TEXTURE = 0;
+constexpr std::size_t COLOR_TEXTURE = 1;
 
-}  // namespace
+} // namespace
 
 DensityView::DensityView()
     : raster_(specan_assets::density_frag,
-              {{"shares", GL_R32F, GL_RED, GL_FLOAT, Density::kMaxColumns, Density::kLevels},
-               {"colors", GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, kColorTableSize, 1}}) {}
+              {{"shares", GL_R32F, GL_RED, GL_FLOAT, Density::MAX_COLUMNS, Density::LEVELS},
+               {"colors", GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, COLOR_TABLE_SIZE, 1}}) {}
 
 void DensityView::update(const DensityMap& map) {
     const auto counts = map.density.counts();
@@ -28,9 +28,9 @@ void DensityView::update(const DensityMap& map) {
         start_ = map.start;
         width_ = map.width;
     }
-    const float scale = kWeight / static_cast<float>(map.samples_per_column);
+    const float scale = WEIGHT / static_cast<float>(map.samples_per_column);
     for (std::size_t n = 0; n < shares_.size(); ++n) {
-        shares_[n] = shares_[n] * (1.0F - kWeight) + static_cast<float>(counts[n]) * scale;
+        shares_[n] = shares_[n] * (1.0F - WEIGHT) + static_cast<float>(counts[n]) * scale;
     }
 }
 
@@ -39,19 +39,19 @@ void DensityView::draw(ImDrawList& list, ImVec2 min, ImVec2 max, const Span& spa
     if (shares_.empty()) {
         return;
     }
-    const std::size_t columns = shares_.size() / Density::kLevels;
+    const std::size_t columns = shares_.size() / Density::LEVELS;
     const auto column = [&](double hz) {
         return static_cast<float>((hz - start_) / width_ * static_cast<double>(columns));
     };
-    raster_.upload(kShareTexture, 0, static_cast<int>(columns), Density::kLevels, shares_.data());
-    raster_.upload(kColorTexture, 0, kColorTableSize, 1, color_table(colors).data());
+    raster_.upload(SHARE_TEXTURE, 0, static_cast<int>(columns), Density::LEVELS, shares_.data());
+    raster_.upload(COLOR_TEXTURE, 0, COLOR_TABLE_SIZE, 1, color_table(colors).data());
     raster_.draw(list, min, max,
                  {{"left", column(span.start)},
                   {"right", column(span.stop)},
                   {"columns", static_cast<float>(columns)},
                   {"bottom", levels.bottom()},
                   {"top", levels.top},
-                  {"levelsPerOctave", static_cast<float>(Density::kLevelsPerOctave)}});
+                  {"levelsPerOctave", static_cast<float>(Density::LEVELS_PER_OCTAVE)}});
 }
 
-}  // namespace specan
+} // namespace specan

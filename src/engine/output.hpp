@@ -18,43 +18,47 @@
 
 namespace specan {
 
-/// A density and the frequencies it spans, which exceed the visible ones.
+// A density and the frequencies it spans, which exceed the visible ones.
 struct DensityMap {
     Density density;
     double start = 0.0;
     double width = 0.0;
-    /// Total count in each column.
+    // Total count in each column.
     std::uint32_t samples_per_column = 0;
 };
 
-/// One measurement of the span, in dBFS.
+// One measurement of the span, in dBFS.
 struct Spectrum {
-    /// Frequency of the first bin.
+    // Frequency of the first bin.
     double start = 0.0;
     double bin_width = 0.0;
-    /// Average power. Bins a sweep has yet to reach are NaN.
+    // Average power. Bins a sweep has yet to reach are NaN.
     std::vector<float> mean;
-    /// Highest power.
+    // Highest power.
     std::vector<float> peak;
     std::optional<DensityMap> density;
-    /// False for intermediate results of a slow sweep.
+    // False for intermediate results of a slow sweep.
     bool complete = false;
 
-    double frequency(std::size_t bin) const { return start + static_cast<double>(bin) * bin_width; }
-    double stop() const { return frequency(mean.empty() ? 0 : mean.size() - 1); }
+    [[nodiscard]] double frequency(std::size_t bin) const {
+        return start + static_cast<double>(bin) * bin_width;
+    }
+    [[nodiscard]] double stop() const {
+        return frequency(mean.empty() ? 0 : mean.size() - 1);
+    }
 };
 
 struct Performance {
-    /// Share of the signal that made it into a spectrum.
+    // Share of the signal that made it into a spectrum.
     double coverage = 0.0;
-    /// Share of time spent processing. Samples are lost when it reaches one.
+    // Share of time spent processing. Samples are lost when it reaches one.
     double load = 0.0;
     double spectra_per_second = 0.0;
 };
 
 struct Status {
     struct Connecting {};
-    /// Calibrating the synthesiser for the hops of a sweep.
+    // Calibrating the synthesizer for the hops of a sweep.
     struct Preparing {
         std::size_t done;
         std::size_t total;
@@ -67,16 +71,16 @@ struct Status {
     std::variant<Connecting, Preparing, Running, Failed> state;
     std::optional<Capabilities> radio;
     std::optional<Plan> plan;
-    /// Unknown until a measurement has run for a moment.
+    // Unknown until a measurement has run for a moment.
     std::optional<Performance> performance;
 };
 
 using Notify = std::function<void()>;
 
-/// Status written by the engine and read by the application.
+// Status written by the engine and read by the application.
 class StatusBoard {
-public:
-    Status read() const {
+  public:
+    [[nodiscard]] Status read() const {
         const std::lock_guard lock(mutex_);
         return status_;
     }
@@ -86,40 +90,44 @@ public:
         change(status_);
     }
 
-private:
+  private:
     mutable std::mutex mutex_;
     Status status_;
 };
 
-/// Delivers spectra to the application, reusing the ones it is done with.
+// Delivers spectra to the application, reusing the ones it is done with.
 class Publisher {
-public:
+  public:
     using Spectra = Channel<std::shared_ptr<const Spectrum>>;
 
     explicit Publisher(Notify notify) : notify_(std::move(notify)) {}
 
-    /// Drops the spectrum if the application has not kept up.
+    // Drops the spectrum if the application has not kept up.
     void publish(const std::function<void(Spectrum&)>& write);
 
-    Spectra& spectra() { return spectra_; }
+    Spectra& spectra() {
+        return spectra_;
+    }
 
-private:
-    /// Covers a display that stalls for a moment.
-    static constexpr std::size_t kQueue = 32;
+  private:
+    // Covers a display that stalls for a moment.
+    static constexpr std::size_t QUEUE = 32;
 
     Notify notify_;
     Recycler<Spectrum> unused_;
-    Spectra spectra_{kQueue};
+    Spectra spectra_{QUEUE};
 };
 
-/// Measures performance and reports it twice per second.
+// Measures performance and reports it twice per second.
 class Meter {
-public:
+  public:
     explicit Meter(StatusBoard& board) : board_(board) {}
 
-    void count_spectrum() { ++spectra_; }
+    void count_spectrum() {
+        ++spectra_;
+    }
 
-    /// Records how much signal there was, and how much of it was lost.
+    // Records how much signal there was, and how much of it was lost.
     void count_signal(std::uint64_t expected, std::uint64_t lost) {
         expected_ += expected;
         lost_ += lost;
@@ -127,7 +135,7 @@ public:
 
     void count_work(std::chrono::steady_clock::time_point started);
 
-private:
+  private:
     using Clock = std::chrono::steady_clock;
 
     StatusBoard& board_;
@@ -138,4 +146,4 @@ private:
     std::uint64_t lost_ = 0;
 };
 
-}  // namespace specan
+} // namespace specan

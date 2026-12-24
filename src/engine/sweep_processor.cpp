@@ -11,40 +11,32 @@
 namespace specan {
 namespace {
 
-constexpr std::chrono::seconds kStallTimeout(1);
-/// Longest time to keep the results of a slow sweep from the user.
-constexpr std::chrono::milliseconds kMaxDelay(100);
-constexpr float kNotMeasured = std::numeric_limits<float>::quiet_NaN();
+constexpr std::chrono::seconds STALL_TIMEOUT(1);
+// Longest time to keep the results of a slow sweep from the user.
+constexpr std::chrono::milliseconds MAX_DELAY(100);
+constexpr float NOT_MEASURED = std::numeric_limits<float>::quiet_NaN();
 
-}  // namespace
+} // namespace
 
 SweepProcessor::SweepProcessor(const SweepPlan& plan, const Settings& settings,
                                const SpectrumEstimator& estimator, const Stream& stream,
                                SampleClock clock, TaskPool& pool, Publisher& publisher,
                                StatusBoard& board)
-    : plan_(plan),
-      obscured_(settings.hide_dc ? std::optional(main_lobe_half_width(settings.window))
-                                 : std::nullopt),
-      blocks_(stream.blocks),
-      history_(stream.format, clock),
-      pool_(pool),
-      estimators_(pool.workers(), estimator),
-      detectors_(pool.workers(), Detector(plan.fft_size)),
-      hop_mean_(plan.fft_size),
-      hop_peak_(plan.fft_size),
-      mean_(plan.bins, kNotMeasured),
-      peak_(plan.bins, kNotMeasured),
-      publisher_(publisher),
-      meter_(board) {}
+    : plan_(plan), obscured_(settings.hide_dc ? std::optional(main_lobe_half_width(settings.window))
+                                              : std::nullopt),
+      blocks_(stream.blocks), history_(stream.format, clock), pool_(pool),
+      estimators_(pool.workers(), estimator), detectors_(pool.workers(), Detector(plan.fft_size)),
+      hop_mean_(plan.fft_size), hop_peak_(plan.fft_size), mean_(plan.bins, NOT_MEASURED),
+      peak_(plan.bins, NOT_MEASURED), publisher_(publisher), meter_(board) {}
 
 void SweepProcessor::run(const Block& first, Channel<Dwell>& dwells) {
     history_.push(first);
-    while (const auto block = blocks_->pop_for(kStallTimeout)) {
+    while (const auto block = blocks_->pop_for(STALL_TIMEOUT)) {
         const auto started = std::chrono::steady_clock::now();
         history_.push(*block);
 
-        // Dwells are announced before they begin, so samples not covered by one at
-        // this point never will be.
+        // Dwells are announced before they begin, so samples not covered by one at this point never
+        // will be.
         while (const auto dwell = dwells.try_pop()) {
             pending_.push_back(*dwell);
         }
@@ -104,7 +96,7 @@ void SweepProcessor::measure(std::span<const Dwell> dwells) {
         last_hop_ = hop;
         if ((hop + 1) % plan_.hops_per_sweep == 0) {
             publish(true);
-        } else if (std::chrono::steady_clock::now() - published_ > kMaxDelay) {
+        } else if (std::chrono::steady_clock::now() - published_ > MAX_DELAY) {
             publish(false);
         }
     }
@@ -152,4 +144,4 @@ void SweepProcessor::publish(bool complete) {
     }
 }
 
-}  // namespace specan
+} // namespace specan

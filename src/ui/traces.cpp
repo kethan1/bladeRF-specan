@@ -9,21 +9,21 @@
 namespace specan {
 namespace {
 
-/// Weight of a new spectrum in the average trace.
-constexpr float kAverageWeight = 1.0F / 16.0F;
+// Weight of a new spectrum in the average trace.
+constexpr float AVERAGE_WEIGHT = 1.0F / 16.0F;
 
-}  // namespace
+} // namespace
 
 std::string_view name(TraceKind kind) {
     switch (kind) {
-        case TraceKind::kLive:
-            return "Live";
-        case TraceKind::kAverage:
-            return "Average";
-        case TraceKind::kMaxHold:
-            return "Max hold";
-        case TraceKind::kMinHold:
-            return "Min hold";
+    case TraceKind::live:
+        return "Live";
+    case TraceKind::average:
+        return "Average";
+    case TraceKind::max_hold:
+        return "Max hold";
+    case TraceKind::min_hold:
+        return "Min hold";
     }
     std::unreachable();
 }
@@ -51,7 +51,7 @@ void Traces::update(const Spectrum& spectrum) {
         grid_ = grid;
         clear();
     }
-    const auto& source = detector_ == TraceDetector::kAverage ? spectrum.mean : spectrum.peak;
+    const auto& source = detector_ == TraceDetector::average ? spectrum.mean : spectrum.peak;
     auto& [live, average, max_hold, min_hold] = levels_;
     live = source;
     // Unlike std::max, fmax and fmin prefer numbers over NaN.
@@ -60,18 +60,18 @@ void Traces::update(const Spectrum& spectrum) {
     std::ranges::transform(min_hold, source, min_hold.begin(),
                            [](float held, float level) { return std::fmin(held, level); });
     if (spectrum.complete) {
-        average_power(source, kAverageWeight, average_);
+        average_power(source, AVERAGE_WEIGHT, average_);
         average = average_;
         to_decibels(average);
     }
 }
 
 void Traces::clear() {
-    constexpr float kNoLevel = std::numeric_limits<float>::quiet_NaN();
+    constexpr float NO_LEVEL = std::numeric_limits<float>::quiet_NaN();
     for (auto& levels : levels_) {
-        levels.assign(grid_.bins, kNoLevel);
+        levels.assign(grid_.bins, NO_LEVEL);
     }
-    average_.assign(grid_.bins, kNoLevel);
+    average_.assign(grid_.bins, NO_LEVEL);
 }
 
 void Traces::set_detector(TraceDetector detector) {
@@ -81,8 +81,8 @@ void Traces::set_detector(TraceDetector detector) {
 }
 
 std::span<const float> Traces::primary() const {
-    const auto kind = std::ranges::find_if(kTraceKinds, [this](TraceKind k) { return visible(k); });
-    return levels(kind == kTraceKinds.end() ? TraceKind::kLive : *kind);
+    const auto kind = std::ranges::find_if(TRACE_KINDS, [this](TraceKind k) { return visible(k); });
+    return levels(kind == TRACE_KINDS.end() ? TraceKind::live : *kind);
 }
 
 std::optional<float> Traces::level_at(double hz) const {
@@ -93,4 +93,4 @@ std::optional<float> Traces::level_at(double hz) const {
     return primary()[*bin];
 }
 
-}  // namespace specan
+} // namespace specan

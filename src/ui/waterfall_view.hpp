@@ -11,12 +11,11 @@
 
 namespace specan {
 
-/// Scrolling history of spectra, one line each.
-///
-/// Every line remembers its own frequencies, so earlier lines stay in place when
-/// the span changes.
+// Scrolling history of spectra, one line each.
+//
+// Every line remembers its own frequencies, so earlier lines stay in place when the span changes.
 class WaterfallView {
-public:
+  public:
     WaterfallView();
 
     void push(const Spectrum& spectrum);
@@ -24,7 +23,7 @@ public:
     void draw(ImDrawList& list, ImVec2 min, ImVec2 max, const Span& span, const Levels& levels,
               Colormap colors);
 
-private:
+  private:
     struct Line {
         Span span;
         std::size_t bins = 0;
@@ -35,4 +34,4 @@ private:
     std::size_t newest_ = 0;
 };
 
-}  // namespace specan
+} // namespace specan

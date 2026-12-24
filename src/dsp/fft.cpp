@@ -8,10 +8,10 @@
 namespace specan {
 namespace {
 
-/// Bounds the search for the fastest algorithm.
-constexpr double kPlanningSeconds = 1.0;
+// Bounds the search for the fastest algorithm.
+constexpr double PLANNING_SECONDS = 1.0;
 
-/// Only executing plans is thread-safe in FFTW.
+// Only executing plans is thread-safe in FFTW.
 std::mutex& planner_mutex() {
     static std::mutex mutex;
     return mutex;
@@ -21,15 +21,15 @@ fftwf_complex* data(ComplexVector& values) {
     return reinterpret_cast<fftwf_complex*>(values.data());
 }
 
-}  // namespace
+} // namespace
 
 Fft::Fft(std::size_t size, Direction direction) {
     ComplexVector in(size);
     ComplexVector out(size);
-    const int sign = direction == Direction::kForward ? FFTW_FORWARD : FFTW_BACKWARD;
+    const int sign = direction == Direction::forward ? FFTW_FORWARD : FFTW_BACKWARD;
 
     const std::lock_guard lock(planner_mutex());
-    fftwf_set_timelimit(kPlanningSeconds);
+    fftwf_set_timelimit(PLANNING_SECONDS);
     plan_ = fftwf_plan_dft_1d(static_cast<int>(size), data(in), data(out), sign,
                               FFTW_MEASURE | FFTW_DESTROY_INPUT);
     if (plan_ == nullptr) {
@@ -46,4 +46,4 @@ void Fft::execute(ComplexVector& in, ComplexVector& out) const {
     fftwf_execute_dft(plan_, data(in), data(out));
 }
 
-}  // namespace specan
+} // namespace specan

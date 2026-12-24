@@ -10,9 +10,9 @@
 
 namespace specan {
 
-/// Owns the libbladeRF stream and thereby the memory behind every block.
+// Owns the libbladeRF stream and thereby the memory behind every block.
 class RxStream::BufferPool {
-public:
+  public:
     BufferPool(std::shared_ptr<bladerf> device, const Config& config, Context* context)
         : device_(std::move(device)), bytes_per_buffer_(config.bytes_per_buffer) {
         void** buffers = nullptr;
@@ -25,15 +25,21 @@ public:
         unused_.assign(unused.begin(), unused.end());
     }
 
-    ~BufferPool() { bladerf_deinit_stream(stream_); }
+    ~BufferPool() {
+        bladerf_deinit_stream(stream_);
+    }
 
     BufferPool(const BufferPool&) = delete;
     BufferPool& operator=(const BufferPool&) = delete;
 
-    struct bladerf_stream* stream() const { return stream_; }
-    std::size_t bytes_per_buffer() const { return bytes_per_buffer_; }
+    struct bladerf_stream* stream() const {
+        return stream_;
+    }
+    std::size_t bytes_per_buffer() const {
+        return bytes_per_buffer_;
+    }
 
-    /// A buffer that is not in use, or null.
+    // A buffer that is not in use, or null.
     void* take() {
         const std::lock_guard lock(mutex_);
         if (unused_.empty()) {
@@ -49,7 +55,7 @@ public:
         unused_.push_back(buffer);
     }
 
-private:
+  private:
     std::shared_ptr<bladerf> device_;
     struct bladerf_stream* stream_ = nullptr;
     std::size_t bytes_per_buffer_;
@@ -64,8 +70,7 @@ struct RxStream::Context {
 };
 
 RxStream::RxStream(std::shared_ptr<bladerf> device, const Config& config)
-    : device_(std::move(device)),
-      blocks_(std::make_shared<Channel<Block>>()),
+    : device_(std::move(device)), blocks_(std::make_shared<Channel<Block>>()),
       context_(std::make_unique<Context>()) {
     context_->pool = std::make_shared<BufferPool>(device_, config, context_.get());
     context_->blocks = blocks_;
@@ -96,8 +101,7 @@ void RxStream::stop() {
     check(disabled, "disable the receiver");
 }
 
-/// Passes a filled buffer on and returns the next one to fill, or null to end the
-/// stream.
+// Passes a filled buffer on and returns the next one to fill, or null to end the stream.
 void* RxStream::on_buffer_filled(bladerf*, struct bladerf_stream*, bladerf_metadata*, void* samples,
                                  std::size_t, void* user_data) {
     const Context& context = *static_cast<const Context*>(user_data);
@@ -114,4 +118,4 @@ void* RxStream::on_buffer_filled(bladerf*, struct bladerf_stream*, bladerf_metad
     return next;
 }
 
-}  // namespace specan
+} // namespace specan

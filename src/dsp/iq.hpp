@@ -2,11 +2,10 @@
 
 namespace specan {
 
-/// One complex sample as delivered by the hardware.
-template <typename T>
-struct Iq {
+// One complex sample as delivered by the hardware.
+template <typename T> struct Iq {
     T i;
     T q;
 };
 
-}  // namespace specan
+} // namespace specan

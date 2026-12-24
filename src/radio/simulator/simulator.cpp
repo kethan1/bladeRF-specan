@@ -13,14 +13,14 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Seconds = std::chrono::duration<double>;
 
-constexpr std::size_t kMessageBytes = 2048;
-constexpr std::size_t kRetuneQueue = 16;
-constexpr std::size_t kSpareBlocks = 128;
-constexpr double kSettleSeconds = 100e-6;
-constexpr int kAutomaticGain = 40;
+constexpr std::size_t MESSAGE_BYTES = 2048;
+constexpr std::size_t RETUNE_QUEUE = 16;
+constexpr std::size_t SPARE_BLOCKS = 128;
+constexpr double SETTLE_SECONDS = 100e-6;
+constexpr int AUTOMATIC_GAIN = 40;
 
 struct alignas(64) Message {
-    std::byte bytes[kMessageBytes];
+    std::byte bytes[MESSAGE_BYTES];
 };
 using Buffer = std::vector<Message>;
 
@@ -28,22 +28,22 @@ template <typename T>
 void quantize(std::span<const std::complex<float>> signal, float full_scale,
               std::span<Iq<T>> samples) {
     // Rounds half up without the library call std::round needs.
-    constexpr int kOffset = 1 << 15;
+    constexpr int OFFSET = 1 << 15;
     const float limit = full_scale - 1.0F;
     const auto convert = [&](float value) {
         const float scaled = std::clamp(value * full_scale, -limit, limit);
-        return static_cast<T>(static_cast<int>(scaled + kOffset + 0.5F) - kOffset);
+        return static_cast<T>(static_cast<int>(scaled + OFFSET + 0.5F) - OFFSET);
     };
     for (std::size_t n = 0; n < samples.size(); ++n) {
         samples[n] = {convert(signal[n].real()), convert(signal[n].imag())};
     }
 }
 
-}  // namespace
+} // namespace
 
-/// Receiver state shared with the generator. Positions count samples.
+// Receiver state shared with the generator. Positions count samples.
 class Simulator::Tuner {
-public:
+  public:
     struct State {
         std::uint64_t center;
         int gain;
@@ -55,12 +55,12 @@ public:
         gain_ = gain;
     }
 
-    /// Returns false when too many retunes after `now` are waiting.
+    // Returns false when too many retunes after `now` are waiting.
     bool schedule(std::uint64_t position, std::uint64_t hz, std::uint64_t now) {
         const std::lock_guard lock(mutex_);
         const auto waiting =
             std::ranges::count_if(retunes_, [&](const Retune& r) { return r.position > now; });
-        if (waiting >= static_cast<std::ptrdiff_t>(kRetuneQueue)) {
+        if (waiting >= static_cast<std::ptrdiff_t>(RETUNE_QUEUE)) {
             return false;
         }
         retunes_.push_back({std::max(position, now), hz});
@@ -77,7 +77,7 @@ public:
         return {center_, gain_, position >= settled_from_};
     }
 
-    /// Completes outstanding retunes and forgets positions of the last stream.
+    // Completes outstanding retunes and forgets positions of the last stream.
     void restart() {
         const std::lock_guard lock(mutex_);
         if (!retunes_.empty()) {
@@ -87,7 +87,7 @@ public:
         settled_from_ = 0;
     }
 
-private:
+  private:
     struct Retune {
         std::uint64_t position;
         std::uint64_t center;
@@ -101,19 +101,15 @@ private:
 };
 
 class Simulator::Generator {
-public:
+  public:
     Generator(const RxConfig& config, std::uint64_t samples_per_tick, Clock::time_point started,
               std::shared_ptr<Tuner> tuner, std::shared_ptr<Channel<Block>> blocks)
-        : config_(config),
-          samples_per_tick_(samples_per_tick),
-          started_(started),
-          tuner_(std::move(tuner)),
-          blocks_(std::move(blocks)),
-          scene_(config.sample_rate) {
+        : config_(config), samples_per_tick_(samples_per_tick), started_(started),
+          tuner_(std::move(tuner)), blocks_(std::move(blocks)), scene_(config.sample_rate) {
         const std::size_t messages =
-            config.samples_per_block() * bytes_per_sample(config.format) / kMessageBytes;
+            config.samples_per_block() * bytes_per_sample(config.format) / MESSAGE_BYTES;
         const std::size_t held = config.held_samples / config.samples_per_block() + 1;
-        for (std::size_t n = 0; n < held + kSpareBlocks; ++n) {
+        for (std::size_t n = 0; n < held + SPARE_BLOCKS; ++n) {
             buffers_.add(std::make_unique<Buffer>(messages));
         }
     }
@@ -129,21 +125,21 @@ public:
             for (Message& message : *buffer) {
                 fill(message);
             }
-            const std::size_t size = buffer->size() * kMessageBytes;
+            const std::size_t size = buffer->size() * MESSAGE_BYTES;
             const auto shared = buffers_.lend(std::move(buffer));
             blocks_->push({{shared, shared->front().bytes}, size});
         }
     }
 
-private:
-    /// Like the real thing, only ever deliver samples from the past, and drop
-    /// some when falling behind.
+  private:
+    // Like the real thing, only ever deliver samples from the past, and drop some when falling
+    // behind.
     void wait_until_past(std::uint64_t samples) {
-        constexpr double kMaxLagSeconds = 0.05;
+        constexpr double MAX_LAG_SECONDS = 0.05;
         const double rate = config_.sample_rate;
         const auto now =
             static_cast<std::uint64_t>(Seconds(Clock::now() - started_).count() * rate);
-        if (now > position_ + samples + static_cast<std::uint64_t>(kMaxLagSeconds * rate)) {
+        if (now > position_ + samples + static_cast<std::uint64_t>(MAX_LAG_SECONDS * rate)) {
             position_ = (now - samples) / samples_per_message_ * samples_per_message_;
         }
         if (position_ + samples > now) {
@@ -153,13 +149,13 @@ private:
     }
 
     void fill(Message& message) {
-        const auto settle = static_cast<std::uint64_t>(kSettleSeconds * config_.sample_rate);
+        const auto settle = static_cast<std::uint64_t>(SETTLE_SECONDS * config_.sample_rate);
         const auto [center, gain, settled] = tuner_->advance_to(position_, settle);
         const auto signal = scene_.render(center, gain, settled, position_, samples_per_message_);
 
         const std::span<std::byte> bytes(message.bytes);
         write_timestamp(bytes, position_ / samples_per_tick_);
-        if (config_.format == SampleFormat::kSc16Q11) {
+        if (config_.format == SampleFormat::sc16_q11) {
             quantize(signal, full_scale(config_.format), samples_of<std::int16_t>(bytes));
         } else {
             quantize(signal, full_scale(config_.format), samples_of<std::int8_t>(bytes));
@@ -169,7 +165,7 @@ private:
 
     RxConfig config_;
     std::size_t samples_per_message_ =
-        WireFormat{config_.format, kMessageBytes}.samples_per_message();
+        WireFormat{config_.format, MESSAGE_BYTES}.samples_per_message();
     std::uint64_t samples_per_tick_;
     Clock::time_point started_;
     std::shared_ptr<Tuner> tuner_;
@@ -205,7 +201,7 @@ void Simulator::configure(const RxConfig& config, std::span<const std::uint64_t>
 }
 
 void Simulator::set_gain(Gain gain) {
-    tuner_->set_gain(gain.value_or(kAutomaticGain));
+    tuner_->set_gain(gain.value_or(AUTOMATIC_GAIN));
 }
 
 void Simulator::tune(std::uint64_t hz) {
@@ -240,7 +236,7 @@ Stream Simulator::start() {
     worker_ = std::jthread([this, started = *started_](const std::stop_token& stop) {
         Generator(config_, samples_per_tick(), started, tuner_, blocks_).run(stop);
     });
-    return {{config_.format, kMessageBytes}, blocks_};
+    return {{config_.format, MESSAGE_BYTES}, blocks_};
 }
 
 void Simulator::stop() {
@@ -254,4 +250,4 @@ void Simulator::stop() {
     tuner_->restart();
 }
 
-}  // namespace specan
+} // namespace specan

@@ -17,7 +17,7 @@ using namespace specan;
 
 namespace {
 
-constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
 
 std::vector<Iq<std::int16_t>> tone(std::size_t size, double bin, double amplitude) {
     std::vector<Iq<std::int16_t>> samples(size);
@@ -37,10 +37,10 @@ float level_of_tone(Window window, double tone_bin, std::size_t bin) {
     return decibels(estimator.estimate()[bin]);
 }
 
-}  // namespace
+} // namespace
 
 TEST_CASE("windows sum to one and have the stated noise bandwidth") {
-    for (const Window window : kWindows) {
+    for (const Window window : WINDOWS) {
         CAPTURE(name(window));
         double sum = 0.0;
         double energy = 0.0;
@@ -51,21 +51,21 @@ TEST_CASE("windows sum to one and have the stated noise bandwidth") {
         CHECK(sum == doctest::Approx(1.0).epsilon(1e-6));
         CHECK(energy * 4096.0 == doctest::Approx(noise_bandwidth(window)).epsilon(1e-4));
     }
-    CHECK(noise_bandwidth(Window::kHann) == doctest::Approx(1.5));
+    CHECK(noise_bandwidth(Window::hann) == doctest::Approx(1.5));
 }
 
 TEST_CASE("a full-scale tone reads 0 dBFS") {
-    for (const Window window : kWindows) {
+    for (const Window window : WINDOWS) {
         CAPTURE(name(window));
         CHECK(std::abs(level_of_tone(window, 100.0, 100)) < 0.01F);
     }
-    CHECK(std::abs(level_of_tone(Window::kFlatTop, 100.5, 100)) < 0.05F);
+    CHECK(std::abs(level_of_tone(Window::flat_top, 100.5, 100)) < 0.05F);
 }
 
 TEST_CASE("frames can be loaded in pieces") {
     const auto samples = tone(1024, 33.3, 1000.0);
     const std::span<const Iq<std::int16_t>> all = samples;
-    SpectrumEstimator estimator(1024, Window::kHann, 2048.0F);
+    SpectrumEstimator estimator(1024, Window::hann, 2048.0F);
 
     estimator.load(0, all);
     const auto whole = estimator.estimate();
@@ -90,8 +90,8 @@ TEST_CASE("decibels match the exact conversion") {
 }
 
 TEST_CASE("averaging is done on power and skips missing levels") {
-    std::array average = {kNaN, 1.0F, 1.0F};
-    average_power(std::array{-10.0F, -200.0F, kNaN}, 0.5F, average);
+    std::array average = {NOT_A_NUMBER, 1.0F, 1.0F};
+    average_power(std::array{-10.0F, -200.0F, NOT_A_NUMBER}, 0.5F, average);
     CHECK(average[0] == doctest::Approx(0.1).epsilon(1e-3));
     CHECK(average[1] == doctest::Approx(0.5).epsilon(1e-3));
     CHECK(average[2] == 1.0F);
@@ -132,8 +132,8 @@ TEST_CASE("merged detectors match a single one") {
 TEST_CASE("density levels descend with power") {
     CHECK(Density::level(2.0F) == 0);
     CHECK(Density::level(1.0F) == 0);
-    CHECK(Density::level(0.5F) == Density::kLevelsPerOctave);
-    CHECK(Density::level(0.0F) == Density::kLevels - 1);
+    CHECK(Density::level(0.5F) == Density::LEVELS_PER_OCTAVE);
+    CHECK(Density::level(0.0F) == Density::LEVELS - 1);
 }
 
 TEST_CASE("density columns are ordered by frequency") {
@@ -148,14 +148,14 @@ TEST_CASE("density columns are ordered by frequency") {
 }
 
 TEST_CASE("density counters start over when moved and never overflow") {
-    constexpr std::uint32_t kSpectra = 70'000;
+    constexpr std::uint32_t SPECTRA = 70'000;
     DensityCounter counter(2);
     Density density(2);
-    for (std::uint32_t n = 0; n < kSpectra; ++n) {
+    for (std::uint32_t n = 0; n < SPECTRA; ++n) {
         counter.add(std::array{1.0F, 1.0F});
     }
     counter.move_into(density);
     counter.move_into(density);
-    CHECK(density.counts()[0] == kSpectra);
-    CHECK(std::accumulate(density.counts().begin(), density.counts().end(), 0U) == 2 * kSpectra);
+    CHECK(density.counts()[0] == SPECTRA);
+    CHECK(std::accumulate(density.counts().begin(), density.counts().end(), 0U) == 2 * SPECTRA);
 }

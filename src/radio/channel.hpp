@@ -9,14 +9,13 @@
 
 namespace specan {
 
-/// A queue between threads that can be closed from either end.
-template <typename T>
-class Channel {
-public:
+// A queue between threads that can be closed from either end.
+template <typename T> class Channel {
+  public:
     explicit Channel(std::size_t capacity = std::numeric_limits<std::size_t>::max())
         : capacity_(capacity) {}
 
-    /// Returns false, dropping the item, when the channel is full or closed.
+    // Returns false, dropping the item, when the channel is full or closed.
     bool push(T item) {
         {
             const std::lock_guard lock(mutex_);
@@ -34,7 +33,7 @@ public:
         return take();
     }
 
-    /// Waits for an item. Returns none on timeout or once closed and empty.
+    // Waits for an item. Returns none on timeout or once closed and empty.
     template <typename Rep, typename Period>
     std::optional<T> pop_for(std::chrono::duration<Rep, Period> timeout) {
         std::unique_lock lock(mutex_);
@@ -50,12 +49,12 @@ public:
         available_.notify_all();
     }
 
-    bool is_closed() const {
+    [[nodiscard]] bool is_closed() const {
         const std::lock_guard lock(mutex_);
         return closed_;
     }
 
-private:
+  private:
     std::optional<T> take() {
         if (items_.empty()) {
             return std::nullopt;
@@ -72,4 +71,4 @@ private:
     bool closed_ = false;
 };
 
-}  // namespace specan
+} // namespace specan

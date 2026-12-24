@@ -51,4 +51,4 @@ void TaskPool::help(std::size_t worker, const std::stop_token& stop) {
     }
 }
 
-}  // namespace specan
+} // namespace specan

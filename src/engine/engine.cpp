@@ -15,22 +15,22 @@ namespace {
 using std::chrono::milliseconds;
 using std::chrono::seconds;
 
-/// Time between attempts to reach a radio that is missing or failed.
-constexpr seconds kRetryInterval(1);
-constexpr seconds kFirstBlockTimeout(2);
-constexpr milliseconds kHealthCheckInterval(200);
+// Time between attempts to reach a radio that is missing or failed.
+constexpr seconds RETRY_INTERVAL(1);
+constexpr seconds FIRST_BLOCK_TIMEOUT(2);
+constexpr milliseconds HEALTH_CHECK_INTERVAL(200);
 
-/// Leaves two cores to the receive and display threads.
+// Leaves two cores to the receive and display threads.
 std::size_t processing_threads() {
     const std::size_t cores = std::thread::hardware_concurrency();
     return std::clamp<std::size_t>(cores, 3, 10) - 2;
 }
 
-/// A started radio that is stopped again no matter how the measurement ends.
+// A started radio that is stopped again no matter how the measurement ends.
 class RunningRadio {
-public:
+  public:
     explicit RunningRadio(Radio& radio) : radio_(radio), stream_(radio.start()) {
-        const auto block = stream_.blocks->pop_for(kFirstBlockTimeout);
+        const auto block = stream_.blocks->pop_for(FIRST_BLOCK_TIMEOUT);
         const auto clock =
             block ? SampleClock::calibrate(stream_.format, block->bytes()) : std::nullopt;
         if (!clock) {
@@ -58,17 +58,23 @@ public:
         }
     }
 
-    /// Reports why no more samples arrive.
+    // Reports why no more samples arrive.
     [[noreturn]] void fail() {
         stop();
         throw_stalled();
     }
 
-    const Stream& stream() const { return stream_; }
-    const Block& first_block() const { return first_; }
-    SampleClock clock() const { return *clock_; }
+    const Stream& stream() const {
+        return stream_;
+    }
+    const Block& first_block() const {
+        return first_;
+    }
+    SampleClock clock() const {
+        return *clock_;
+    }
 
-private:
+  private:
     [[noreturn]] static void throw_stalled() {
         throw RadioError("the radio stopped delivering samples");
     }
@@ -80,33 +86,30 @@ private:
     bool running_ = true;
 };
 
-/// Runs a processor on its own thread and tells when it is done.
+// Runs a processor on its own thread and tells when it is done.
 class ProcessorThread {
-public:
-    template <typename Run>
-    void start(Run run) {
+  public:
+    template <typename Run> void start(Run run) {
         thread_ = std::jthread([this, run = std::move(run)] {
             run();
             finished_ = true;
         });
     }
 
-    bool finished() const { return finished_; }
+    bool finished() const {
+        return finished_;
+    }
 
-private:
+  private:
     std::atomic<bool> finished_ = false;
     std::jthread thread_;
 };
 
-}  // namespace
+} // namespace
 
 Engine::Engine(Settings settings, Connect connect, Notify notify)
-    : settings_(std::move(settings)),
-      connect_(std::move(connect)),
-      notify_(std::move(notify)),
-      publisher_(notify_),
-      pool_(processing_threads()),
-      worker_([this] { run(); }) {}
+    : settings_(std::move(settings)), connect_(std::move(connect)), notify_(std::move(notify)),
+      publisher_(notify_), pool_(processing_threads()), worker_([this] { run(); }) {}
 
 Engine::~Engine() {
     changes_.close();
@@ -129,15 +132,15 @@ void Engine::run() {
         } catch (const std::exception& error) {
             report(Status::Failed{error.what()});
         }
-    } while (wait_for_change(kRetryInterval) != Change::kClosed);
+    } while (wait_for_change(RETRY_INTERVAL) != Change::closed);
 }
 
 void Engine::operate() {
     const auto radio = connect_();
     board_.update([&](Status& status) { status.radio = radio->capabilities(); });
 
-    auto flow = Flow::kContinue;
-    while (flow == Flow::kContinue) {
+    auto flow = Flow::proceed;
+    while (flow == Flow::proceed) {
         const auto plan = make_plan(settings_, radio->capabilities());
         board_.update([&](Status& status) {
             status.plan = plan ? std::optional(*plan) : std::nullopt;
@@ -145,11 +148,11 @@ void Engine::operate() {
         });
         if (!plan) {
             report(Status::Failed{plan.error()});
-            auto change = Change::kNone;
-            while (change == Change::kNone) {
-                change = wait_for_change(kRetryInterval);
+            auto change = Change::none;
+            while (change == Change::none) {
+                change = wait_for_change(RETRY_INTERVAL);
             }
-            flow = change == Change::kClosed ? Flow::kExit : Flow::kContinue;
+            flow = change == Change::closed ? Flow::exit : Flow::proceed;
         } else if (const auto* realtime = std::get_if<RealtimePlan>(&*plan)) {
             flow = observe(*radio, *realtime);
         } else {
@@ -165,8 +168,7 @@ Engine::Flow Engine::observe(Radio& radio, const RealtimePlan& plan) {
     radio.tune(plan.center);
     radio.set_gain(settings_.gain);
 
-    // Declared in this order so that the radio stops before its processor is
-    // waited for.
+    // Declared in this order so that the radio stops before its processor is waited for.
     RealtimeProcessor::Events events;
     std::optional<RealtimeProcessor> processor;
     ProcessorThread thread;
@@ -178,24 +180,24 @@ Engine::Flow Engine::observe(Radio& radio, const RealtimePlan& plan) {
     report(Status::Running{});
 
     for (;;) {
-        switch (wait_for_change(kHealthCheckInterval)) {
-            case Change::kClosed:
-                running.stop();
-                return Flow::kExit;
-            case Change::kNone:
-                if (thread.finished()) {
-                    running.fail();
-                }
-                continue;
-            case Change::kSettings:
-                break;
+        switch (wait_for_change(HEALTH_CHECK_INTERVAL)) {
+        case Change::closed:
+            running.stop();
+            return Flow::exit;
+        case Change::none:
+            if (thread.finished()) {
+                running.fail();
+            }
+            continue;
+        case Change::settings:
+            break;
         }
 
         const auto updated = make_plan(settings_, radio.capabilities());
         const auto* next = updated ? std::get_if<RealtimePlan>(&*updated) : nullptr;
         if (next == nullptr || next->rx != plan.rx) {
             running.stop();
-            return Flow::kContinue;
+            return Flow::proceed;
         }
         const std::uint64_t center = config.plan.center;
         const bool gain_changed = settings_.gain != config.settings.gain;
@@ -243,17 +245,17 @@ Engine::Flow Engine::sweep(Radio& radio, const SweepPlan& plan) {
         }
         const Settings applied = settings_;
         switch (wait_for_change(wait)) {
-            case Change::kNone:
-                break;
-            case Change::kClosed:
+        case Change::none:
+            break;
+        case Change::closed:
+            running.stop();
+            return Flow::exit;
+        case Change::settings:
+            if (!settings_.differs_only_in_gain_from(applied)) {
                 running.stop();
-                return Flow::kExit;
-            case Change::kSettings:
-                if (!settings_.differs_only_in_gain_from(applied)) {
-                    running.stop();
-                    return Flow::kContinue;
-                }
-                radio.set_gain(settings_.gain);
+                return Flow::proceed;
+            }
+            radio.set_gain(settings_.gain);
         }
     }
 }
@@ -261,13 +263,13 @@ Engine::Flow Engine::sweep(Radio& radio, const SweepPlan& plan) {
 Engine::Change Engine::wait_for_change(std::chrono::microseconds timeout) {
     auto settings = changes_.pop_for(timeout);
     if (!settings) {
-        return changes_.is_closed() ? Change::kClosed : Change::kNone;
+        return changes_.is_closed() ? Change::closed : Change::none;
     }
     while (auto newer = changes_.try_pop()) {
         settings = std::move(newer);
     }
     settings_ = std::move(*settings);
-    return Change::kSettings;
+    return Change::settings;
 }
 
 void Engine::report(decltype(Status::state) state) {
@@ -275,4 +277,4 @@ void Engine::report(decltype(Status::state) state) {
     notify_();
 }
 
-}  // namespace specan
+} // namespace specan

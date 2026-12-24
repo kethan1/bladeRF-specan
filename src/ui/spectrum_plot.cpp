@@ -12,58 +12,55 @@
 namespace specan {
 namespace {
 
-constexpr float kLabelSize = 12.0F;
-constexpr float kLevelSpacing = 32.0F;
-constexpr float kFrequencySpacing = 90.0F;
+constexpr float LABEL_SIZE = 12.0F;
+constexpr float LEVEL_SPACING = 32.0F;
+constexpr float FREQUENCY_SPACING = 90.0F;
 
 ImVec2 text_size(const std::string& text, float scale) {
-    return ImGui::GetFont()->CalcTextSizeA(kLabelSize * scale, FLT_MAX, 0.0F, text.c_str());
+    return ImGui::GetFont()->CalcTextSizeA(LABEL_SIZE * scale, FLT_MAX, 0.0F, text.c_str());
 }
 
 void draw_text(ImDrawList& list, ImVec2 position, const std::string& text, ImU32 color,
                float scale) {
-    list.AddText(ImGui::GetFont(), kLabelSize * scale, position, color, text.c_str());
+    list.AddText(ImGui::GetFont(), LABEL_SIZE * scale, position, color, text.c_str());
 }
 
-}  // namespace
+} // namespace
 
 SpectrumPlot::SpectrumPlot(ImDrawList& list, const Rect& area, const Span& span,
                            const Levels& levels, float scale)
-    : list_(list),
-      area_(area),
-      scale_(scale),
-      x_(span.start, span.stop, area.min.x, area.max.x),
+    : list_(list), area_(area), scale_(scale), x_(span.start, span.stop, area.min.x, area.max.x),
       y_(levels.top, levels.bottom(), area.min.y, area.max.y) {}
 
 void SpectrumPlot::draw_grid() {
-    for (const double level : y_.ticks(kLevelSpacing * scale_).values) {
+    for (const double level : y_.ticks(LEVEL_SPACING * scale_).values) {
         const float y = y_.position(level);
-        list_.AddLine({area_.min.x, y}, {area_.max.x, y}, theme::kGrid, scale_);
+        list_.AddLine({area_.min.x, y}, {area_.max.x, y}, theme::GRID, scale_);
         draw_label({area_.min.x - 6.0F * scale_, y}, {1.0F, 0.5F}, std::format("{:.0f}", level),
-                   theme::kMuted);
+                   theme::MUTED);
     }
 
     // One unit for the whole axis, chosen by its larger end.
-    const auto [step, frequencies] = x_.ticks(kFrequencySpacing * scale_);
+    const auto [step, frequencies] = x_.ticks(FREQUENCY_SPACING * scale_);
     const units::Unit unit = units::unit_for(x_.value(area_.max.x));
     const int decimals = units::decimals(unit, step);
     const float labels = area_.max.y + 5.0F * scale_;
     for (const double hz : frequencies) {
         const float x = x_.position(hz);
-        list_.AddLine({x, area_.min.y}, {x, area_.max.y}, theme::kGrid, scale_);
+        list_.AddLine({x, area_.min.y}, {x, area_.max.y}, theme::GRID, scale_);
         draw_label({x, labels}, {0.5F, 0.0F}, std::format("{:.{}f}", hz / unit.hertz, decimals),
-                   theme::kMuted);
+                   theme::MUTED);
     }
     draw_label({area_.min.x - 20.0F * scale_, labels}, {1.0F, 0.0F}, std::string(unit.name),
-               theme::kMuted);
+               theme::MUTED);
 }
 
 void SpectrumPlot::draw_traces(const Traces& traces) {
     list_.PushClipRect(area_.min, area_.max, true);
-    for (const TraceKind kind : kTraceKinds | std::views::reverse) {
+    for (const TraceKind kind : TRACE_KINDS | std::views::reverse) {
         if (traces.visible(kind)) {
             Reduce reduce = std::fmax;
-            if (kind == TraceKind::kMinHold) {
+            if (kind == TraceKind::min_hold) {
                 reduce = std::fmin;
             }
             const auto points = outline(traces.grid(), traces.levels(kind), reduce);
@@ -115,24 +112,24 @@ void SpectrumPlot::draw_markers(const Markers& markers, const Traces& traces) {
         const ImVec2 left(tip.x - 5.0F * scale_, tip.y - 8.0F * scale_);
         const ImVec2 right(tip.x + 5.0F * scale_, tip.y - 8.0F * scale_);
         if (index == markers.active()) {
-            list_.AddTriangleFilled(tip, left, right, theme::kInk);
+            list_.AddTriangleFilled(tip, left, right, theme::INK);
         }
-        list_.AddTriangle(tip, left, right, theme::kInk, scale_);
+        list_.AddTriangle(tip, left, right, theme::INK, scale_);
 
         const std::string number = std::to_string(index + 1);
         const ImVec2 size = text_size(number, scale_);
         const ImVec2 corner(tip.x - size.x / 2.0F, left.y - size.y - 1.0F * scale_);
         list_.AddRectFilled({corner.x - 3.0F * scale_, corner.y},
-                            {corner.x + size.x + 3.0F * scale_, corner.y + size.y}, theme::kPanel,
+                            {corner.x + size.x + 3.0F * scale_, corner.y + size.y}, theme::PANEL,
                             2.0F * scale_);
-        draw_text(list_, corner, number, theme::kInk, scale_);
+        draw_text(list_, corner, number, theme::INK, scale_);
     }
     list_.PopClipRect();
 }
 
 void SpectrumPlot::draw_crosshair(float x, float bottom, const Traces& traces) {
-    constexpr ImU32 kLine = IM_COL32(0x9c, 0x9c, 0x9c, 0x99);
-    list_.AddLine({x, area_.min.y}, {x, bottom}, kLine, scale_);
+    constexpr ImU32 LINE = IM_COL32(0x9c, 0x9c, 0x9c, 0x99);
+    list_.AddLine({x, area_.min.y}, {x, bottom}, LINE, scale_);
 
     const double hz = x_.value(x);
     std::string text = units::format_frequency(hz, x_.per_pixel());
@@ -146,8 +143,8 @@ void SpectrumPlot::draw_crosshair(float x, float bottom, const Traces& traces) {
     const bool fits = x + distance + width <= area_.max.x;
     const ImVec2 corner(fits ? x + distance : x - distance - width, area_.min.y + 6.0F * scale_);
     list_.AddRectFilled(corner, {corner.x + width, corner.y + size.y + 2.0F * padding.y},
-                        theme::kPanel, 3.0F * scale_);
-    draw_text(list_, {corner.x + padding.x, corner.y + padding.y}, text, theme::kInk, scale_);
+                        theme::PANEL, 3.0F * scale_);
+    draw_text(list_, {corner.x + padding.x, corner.y + padding.y}, text, theme::INK, scale_);
 }
 
 void SpectrumPlot::draw_label(ImVec2 position, ImVec2 alignment, const std::string& text,
@@ -159,16 +156,16 @@ void SpectrumPlot::draw_label(ImVec2 position, ImVec2 alignment, const std::stri
 
 void draw_color_key(ImDrawList& list, const Rect& area, const Levels& levels, Colormap colors,
                     float scale) {
-    constexpr int kSteps = 32;
+    constexpr int STEPS = 32;
     const float right = area.min.x - 6.0F * scale;
     const float left = right - 8.0F * scale;
     const auto y_at = [&](int step) {
-        return area.min.y + area.height() * static_cast<float>(step) / kSteps;
+        return area.min.y + area.height() * static_cast<float>(step) / STEPS;
     };
     const auto color_at = [&](int step) {
-        return color(colors, 1.0F - static_cast<float>(step) / kSteps);
+        return color(colors, 1.0F - static_cast<float>(step) / STEPS);
     };
-    for (int step = 0; step < kSteps; ++step) {
+    for (int step = 0; step < STEPS; ++step) {
         const ImU32 above = color_at(step);
         const ImU32 below = color_at(step + 1);
         list.AddRectFilledMultiColor({left, y_at(step)}, {right, y_at(step + 1)}, above, above,
@@ -177,9 +174,9 @@ void draw_color_key(ImDrawList& list, const Rect& area, const Levels& levels, Co
     const std::string top = std::format("{:.0f}", levels.top);
     const std::string bottom = std::format("{:.0f}", levels.bottom());
     const float labels = left - 4.0F * scale;
-    draw_text(list, {labels - text_size(top, scale).x, area.min.y}, top, theme::kMuted, scale);
+    draw_text(list, {labels - text_size(top, scale).x, area.min.y}, top, theme::MUTED, scale);
     const ImVec2 size = text_size(bottom, scale);
-    draw_text(list, {labels - size.x, area.max.y - size.y}, bottom, theme::kMuted, scale);
+    draw_text(list, {labels - size.x, area.max.y - size.y}, bottom, theme::MUTED, scale);
 }
 
-}  // namespace specan
+} // namespace specan

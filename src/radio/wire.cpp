@@ -10,34 +10,32 @@ namespace {
 
 static_assert(std::endian::native == std::endian::little, "messages are read in place");
 
-constexpr std::size_t kHeaderBytes = 16;
-constexpr std::size_t kTimestampOffset = 4;
+constexpr std::size_t HEADER_BYTES = 16;
+constexpr std::size_t TIMESTAMP_OFFSET = 4;
 
-}  // namespace
+} // namespace
 
 std::size_t WireFormat::samples_per_message() const {
-    return (message_bytes - kHeaderBytes) / bytes_per_sample(sample);
+    return (message_bytes - HEADER_BYTES) / bytes_per_sample(sample);
 }
 
 std::uint64_t read_timestamp(std::span<const std::byte> message) {
     std::uint64_t timestamp = 0;
-    std::memcpy(&timestamp, message.data() + kTimestampOffset, sizeof(timestamp));
+    std::memcpy(&timestamp, message.data() + TIMESTAMP_OFFSET, sizeof(timestamp));
     return timestamp;
 }
 
 void write_timestamp(std::span<std::byte> message, std::uint64_t timestamp) {
-    std::memcpy(message.data() + kTimestampOffset, &timestamp, sizeof(timestamp));
+    std::memcpy(message.data() + TIMESTAMP_OFFSET, &timestamp, sizeof(timestamp));
 }
 
-template <typename T>
-std::span<const Iq<T>> samples_of(std::span<const std::byte> message) {
-    const auto payload = message.subspan(kHeaderBytes);
+template <typename T> std::span<const Iq<T>> samples_of(std::span<const std::byte> message) {
+    const auto payload = message.subspan(HEADER_BYTES);
     return {reinterpret_cast<const Iq<T>*>(payload.data()), payload.size() / sizeof(Iq<T>)};
 }
 
-template <typename T>
-std::span<Iq<T>> samples_of(std::span<std::byte> message) {
-    const auto payload = message.subspan(kHeaderBytes);
+template <typename T> std::span<Iq<T>> samples_of(std::span<std::byte> message) {
+    const auto payload = message.subspan(HEADER_BYTES);
     return {reinterpret_cast<Iq<T>*>(payload.data()), payload.size() / sizeof(Iq<T>)};
 }
 
@@ -65,4 +63,4 @@ std::optional<SampleClock> SampleClock::calibrate(const WireFormat& format,
     return SampleClock(std::max<std::uint64_t>(format.samples_per_message() / shortest, 1));
 }
 
-}  // namespace specan
+} // namespace specan

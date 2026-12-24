@@ -16,42 +16,42 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr WireFormat kNarrow{SampleFormat::kSc8Q7, 2048};
+constexpr WireFormat NARROW{SampleFormat::sc8_q7, 2048};
 
 std::vector<std::byte> messages(std::initializer_list<std::uint64_t> timestamps) {
-    std::vector<std::byte> block(timestamps.size() * kNarrow.message_bytes);
+    std::vector<std::byte> block(timestamps.size() * NARROW.message_bytes);
     std::size_t offset = 0;
     for (const std::uint64_t timestamp : timestamps) {
-        write_timestamp(std::span(block).subspan(offset, kNarrow.message_bytes), timestamp);
-        offset += kNarrow.message_bytes;
+        write_timestamp(std::span(block).subspan(offset, NARROW.message_bytes), timestamp);
+        offset += NARROW.message_bytes;
     }
     return block;
 }
 
-}  // namespace
+} // namespace
 
 TEST_CASE("spans are moved before they are shrunk") {
-    constexpr Span kBounds{70.0, 6000.0};
-    CHECK(Span{50.0, 150.0}.fit(kBounds) == Span{70.0, 170.0});
-    CHECK(Span{5950.0, 6050.0}.fit(kBounds) == Span{5900.0, 6000.0});
-    CHECK(Span{0.0, 9000.0}.fit(kBounds) == kBounds);
+    constexpr Span BOUNDS{70.0, 6000.0};
+    CHECK(Span{50.0, 150.0}.fit(BOUNDS) == Span{70.0, 170.0});
+    CHECK(Span{5950.0, 6050.0}.fit(BOUNDS) == Span{5900.0, 6000.0});
+    CHECK(Span{0.0, 9000.0}.fit(BOUNDS) == BOUNDS);
 }
 
 TEST_CASE("messages hold the expected number of samples") {
-    CHECK(kNarrow.samples_per_message() == 1016);
-    CHECK(WireFormat{SampleFormat::kSc16Q11, 2048}.samples_per_message() == 508);
+    CHECK(NARROW.samples_per_message() == 1016);
+    CHECK(WireFormat{SampleFormat::sc16_q11, 2048}.samples_per_message() == 508);
 }
 
 TEST_CASE("the sample clock detects ticks that span two samples") {
-    CHECK(SampleClock::calibrate(kNarrow, messages({0, 1016, 2032}))->samples(10) == 10);
-    const auto halved = SampleClock::calibrate(kNarrow, messages({0, 508, 1016}));
+    CHECK(SampleClock::calibrate(NARROW, messages({0, 1016, 2032}))->samples(10) == 10);
+    const auto halved = SampleClock::calibrate(NARROW, messages({0, 508, 1016}));
     CHECK(halved->samples(10) == 20);
     CHECK(halved->ticks(21) == 11);
 }
 
 TEST_CASE("the sample clock ignores gaps") {
-    CHECK(SampleClock::calibrate(kNarrow, messages({0, 9000, 10016}))->samples(1) == 1);
-    CHECK_FALSE(SampleClock::calibrate(kNarrow, messages({0})));
+    CHECK(SampleClock::calibrate(NARROW, messages({0, 9000, 10016}))->samples(1) == 1);
+    CHECK_FALSE(SampleClock::calibrate(NARROW, messages({0})));
 }
 
 TEST_CASE("channels drop items when full and drain after closing") {

@@ -32,4 +32,4 @@ std::span<const float> SpectrumEstimator::estimate() {
     return power_;
 }
 
-}  // namespace specan
+} // namespace specan

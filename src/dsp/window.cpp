@@ -8,38 +8,38 @@
 namespace specan {
 namespace {
 
-/// Coefficients of the alternating cosine sum that defines the window.
+// Coefficients of the alternating cosine sum that defines the window.
 std::span<const double> cosine_terms(Window window) {
-    static constexpr double kRectangular[] = {1.0};
-    static constexpr double kHann[] = {0.5, 0.5};
-    static constexpr double kBlackmanHarris[] = {0.35875, 0.48829, 0.14128, 0.01168};
-    static constexpr double kFlatTop[] = {0.21557895, 0.41663158, 0.277263158, 0.083578947,
+    static constexpr double rectangular[] = {1.0};
+    static constexpr double hann[] = {0.5, 0.5};
+    static constexpr double blackman_harris[] = {0.35875, 0.48829, 0.14128, 0.01168};
+    static constexpr double flat_top[] = {0.21557895, 0.41663158, 0.277263158, 0.083578947,
                                           0.006947368};
     switch (window) {
-        case Window::kRectangular:
-            return kRectangular;
-        case Window::kHann:
-            return kHann;
-        case Window::kBlackmanHarris:
-            return kBlackmanHarris;
-        case Window::kFlatTop:
-            return kFlatTop;
+    case Window::rectangular:
+        return rectangular;
+    case Window::hann:
+        return hann;
+    case Window::blackman_harris:
+        return blackman_harris;
+    case Window::flat_top:
+        return flat_top;
     }
     std::unreachable();
 }
 
-}  // namespace
+} // namespace
 
 std::string_view name(Window window) {
     switch (window) {
-        case Window::kRectangular:
-            return "Rectangular";
-        case Window::kHann:
-            return "Hann";
-        case Window::kBlackmanHarris:
-            return "Blackman-Harris";
-        case Window::kFlatTop:
-            return "Flat top";
+    case Window::rectangular:
+        return "Rectangular";
+    case Window::hann:
+        return "Hann";
+    case Window::blackman_harris:
+        return "Blackman-Harris";
+    case Window::flat_top:
+        return "Flat top";
     }
     std::unreachable();
 }
@@ -76,4 +76,4 @@ AlignedVector<float> window_coefficients(Window window, std::size_t size) {
     return coefficients;
 }
 
-}  // namespace specan
+} // namespace specan

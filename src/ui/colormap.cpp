@@ -9,7 +9,7 @@ namespace {
 using Polynomial = std::array<std::array<float, 3>, 7>;
 
 // Least-squares fits by Matt Zucker, public domain.
-constexpr Polynomial kInfernoFit = {{
+constexpr Polynomial INFERNO_FIT = {{
     {0.00021894F, 0.00165100F, -0.01948090F},
     {0.10651342F, 0.56395644F, 3.93271239F},
     {11.60249308F, -3.97285397F, -15.94239411F},
@@ -18,7 +18,7 @@ constexpr Polynomial kInfernoFit = {{
     {-71.31942824F, 32.62606426F, 73.20951986F},
     {25.13112622F, -12.24266895F, -23.07032500F},
 }};
-constexpr Polynomial kViridisFit = {{
+constexpr Polynomial VIRIDIS_FIT = {{
     {0.27772733F, 0.00540734F, 0.33409981F},
     {0.10509304F, 1.40461353F, 1.38459016F},
     {-0.33086183F, 0.21484756F, 0.09509516F},
@@ -38,16 +38,16 @@ ImU32 evaluate(const Polynomial& polynomial, float value) {
     return ImGui::ColorConvertFloat4ToU32({rgb[0], rgb[1], rgb[2], 1.0F});
 }
 
-}  // namespace
+} // namespace
 
 std::string_view name(Colormap map) {
     switch (map) {
-        case Colormap::kInferno:
-            return "Inferno";
-        case Colormap::kViridis:
-            return "Viridis";
-        case Colormap::kGray:
-            return "Gray";
+    case Colormap::inferno:
+        return "Inferno";
+    case Colormap::viridis:
+        return "Viridis";
+    case Colormap::gray:
+        return "Gray";
     }
     std::unreachable();
 }
@@ -55,22 +55,22 @@ std::string_view name(Colormap map) {
 ImU32 color(Colormap map, float value) {
     const float limited = std::clamp(value, 0.0F, 1.0F);
     switch (map) {
-        case Colormap::kInferno:
-            return evaluate(kInfernoFit, limited);
-        case Colormap::kViridis:
-            return evaluate(kViridisFit, limited);
-        case Colormap::kGray:
-            return ImGui::ColorConvertFloat4ToU32({limited, limited, limited, 1.0F});
+    case Colormap::inferno:
+        return evaluate(INFERNO_FIT, limited);
+    case Colormap::viridis:
+        return evaluate(VIRIDIS_FIT, limited);
+    case Colormap::gray:
+        return ImGui::ColorConvertFloat4ToU32({limited, limited, limited, 1.0F});
     }
     std::unreachable();
 }
 
-std::array<ImU32, kColorTableSize> color_table(Colormap map) {
-    std::array<ImU32, kColorTableSize> table{};
+std::array<ImU32, COLOR_TABLE_SIZE> color_table(Colormap map) {
+    std::array<ImU32, COLOR_TABLE_SIZE> table{};
     for (std::size_t n = 0; n < table.size(); ++n) {
         table[n] = color(map, static_cast<float>(n) / static_cast<float>(table.size() - 1));
     }
     return table;
 }
 
-}  // namespace specan
+} // namespace specan

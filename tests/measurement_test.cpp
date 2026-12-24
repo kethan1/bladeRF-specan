@@ -18,9 +18,9 @@ using namespace std::chrono_literals;
 
 namespace {
 
-/// An unmodulated carrier and its level at the default gain.
-constexpr double kCarrier = 1090e6;
-constexpr float kCarrierLevel = -58.0F;
+// An unmodulated carrier and its level at the default gain.
+constexpr double CARRIER = 1090e6;
+constexpr float CARRIER_LEVEL = -58.0F;
 
 using SpectrumPtr = std::shared_ptr<const Spectrum>;
 
@@ -50,7 +50,7 @@ SpectrumPtr next(Engine& engine) {
     return wait_for(engine, [](const Spectrum& spectrum) { return spectrum.complete; });
 }
 
-/// The next spectrum of `span` without bins that are yet to be measured.
+// The next spectrum of `span` without bins that are yet to be measured.
 SpectrumPtr next_of(Engine& engine, Span span) {
     return wait_for(engine, [&](const Spectrum& s) {
         return s.complete && std::abs(s.start - span.start) <= s.bin_width &&
@@ -58,15 +58,15 @@ SpectrumPtr next_of(Engine& engine, Span span) {
     });
 }
 
-void check_carrier(const Spectrum& spectrum, float level = kCarrierLevel) {
+void check_carrier(const Spectrum& spectrum, float level = CARRIER_LEVEL) {
     const auto strongest = std::ranges::max_element(spectrum.mean);
     const auto bin = static_cast<std::size_t>(strongest - spectrum.mean.begin());
     CAPTURE(spectrum.frequency(bin));
-    CHECK(std::abs(spectrum.frequency(bin) - kCarrier) <= spectrum.bin_width);
+    CHECK(std::abs(spectrum.frequency(bin) - CARRIER) <= spectrum.bin_width);
     CHECK(std::abs(*strongest - level) < 2.0F);
 }
 
-}  // namespace
+} // namespace
 
 TEST_CASE("real-time spectra show signals where they are") {
     const Span span = Span::around(1092e6, 10e6);
@@ -80,9 +80,9 @@ TEST_CASE("real-time spectra show signals where they are") {
 }
 
 TEST_CASE("retuning never mislabels a spectrum") {
-    Engine engine(with_span(Span::around(kCarrier, 10e6)), simulate, [] {});
+    Engine engine(with_span(Span::around(CARRIER, 10e6)), simulate, [] {});
     for (int step = 1; step < 20; ++step) {
-        engine.apply(with_span(Span::around(kCarrier + (step % 5 - 2) * 1e6, 10e6)));
+        engine.apply(with_span(Span::around(CARRIER + (step % 5 - 2) * 1e6, 10e6)));
         for (int n = 0; n < 3; ++n) {
             check_carrier(*next(engine));
         }
@@ -90,15 +90,15 @@ TEST_CASE("retuning never mislabels a spectrum") {
 }
 
 TEST_CASE("processing can be changed at any time") {
-    Settings settings = with_span(Span::around(kCarrier, 10e6));
+    Settings settings = with_span(Span::around(CARRIER, 10e6));
     Engine engine(settings, simulate, [] {});
     for (const auto interval : {100ms, 5ms, 40ms}) {
-        for (const Window window : kWindows) {
-            for (const Overlap overlap : kOverlaps) {
+        for (const Window window : WINDOWS) {
+            for (const Overlap overlap : OVERLAPS) {
                 settings.interval = interval;
                 settings.window = window;
                 settings.overlap = overlap;
-                settings.density = overlap != Overlap::kNone;
+                settings.density = overlap != Overlap::none;
                 engine.apply(settings);
                 check_carrier(*next(engine));
             }
@@ -108,26 +108,26 @@ TEST_CASE("processing can be changed at any time") {
 
 TEST_CASE("eight-bit samples double the real-time bandwidth") {
     // Weak signals need gain to rise above the coarser quantisation.
-    constexpr int kGain = 60;
+    constexpr int GAIN = 60;
     Settings settings = with_span(Span::around(1070e6, 90e6));
-    settings.format = SampleFormat::kSc8Q7;
-    settings.gain = kGain;
+    settings.format = SampleFormat::sc8_q7;
+    settings.gain = GAIN;
     Engine engine(settings, simulate, [] {});
     for (int n = 0; n < 5; ++n) {
-        check_carrier(*next(engine), kCarrierLevel + kGain - 30);
+        check_carrier(*next(engine), CARRIER_LEVEL + GAIN - 30);
     }
     const Status status = engine.status();
     CHECK(rx_config(status.plan.value()).sample_rate == 122'880'000);
 }
 
 TEST_CASE("density maps count every sample") {
-    Engine engine(with_span(Span::around(kCarrier, 10e6)), simulate, [] {});
+    Engine engine(with_span(Span::around(CARRIER, 10e6)), simulate, [] {});
     const auto spectrum = next(engine);
     REQUIRE(spectrum->density);
     const Density& density = spectrum->density->density;
     for (std::size_t column = 0; column < density.columns(); ++column) {
         std::uint32_t total = 0;
-        for (std::size_t level = 0; level < Density::kLevels; ++level) {
+        for (std::size_t level = 0; level < Density::LEVELS; ++level) {
             total += density.counts()[level * density.columns() + column];
         }
         REQUIRE(total == spectrum->density->samples_per_column);
@@ -144,7 +144,7 @@ TEST_CASE("sweeps are seamless and free of retuning artifacts") {
 
         float loudest_noise = -1000.0F;
         for (std::size_t bin = 0; bin < spectrum->peak.size(); ++bin) {
-            if (std::abs(spectrum->frequency(bin) - kCarrier) > 1e6) {
+            if (std::abs(spectrum->frequency(bin) - CARRIER) > 1e6) {
                 loudest_noise = std::max(loudest_noise, spectrum->peak[bin]);
             }
         }
@@ -175,9 +175,9 @@ TEST_CASE("sweeps have no blind spots") {
 }
 
 TEST_CASE("switching between modes keeps running") {
-    Engine engine(with_span(Span::around(kCarrier, 10e6)), simulate, [] {});
+    Engine engine(with_span(Span::around(CARRIER, 10e6)), simulate, [] {});
     for (const double width : {300e6, 1e6, 100e6, 40e6}) {
-        const Span span = Span::around(kCarrier + width / 10.0, width);
+        const Span span = Span::around(CARRIER + width / 10.0, width);
         engine.apply(with_span(span));
         check_carrier(*next_of(engine, span));
     }
@@ -191,7 +191,7 @@ TEST_CASE("missing radios are retried") {
         }
         return simulate();
     };
-    Engine engine(with_span(Span::around(kCarrier, 1e6)), connect, [] {});
+    Engine engine(with_span(Span::around(CARRIER, 1e6)), connect, [] {});
     CHECK(next(engine) != nullptr);
     CHECK(attempts == 2);
 }

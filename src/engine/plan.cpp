@@ -11,49 +11,48 @@
 namespace specan {
 namespace {
 
-constexpr std::size_t kMinFftSize = 1 << 6;
-constexpr std::size_t kMinSweepFftSize = 1 << 12;
-constexpr std::size_t kMaxFftSize = 1 << 20;
+constexpr std::size_t MIN_FFT_SIZE = 1 << 6;
+constexpr std::size_t MIN_SWEEP_FFT_SIZE = 1 << 12;
+constexpr std::size_t MAX_FFT_SIZE = 1 << 20;
 
-/// Bins an automatically chosen resolution puts across the span.
-constexpr double kAutoBins = 2000.0;
-/// Bins in a whole sweep, bounding memory and display work.
-constexpr double kMaxSweepBins = 1 << 20;
-/// Part of the usable bandwidth each hop contributes, avoiding filter edges.
-constexpr double kHopFraction = 0.91;
-/// Hops are a multiple of this fraction of the FFT, so that their frequencies do
-/// not depend on the resolution.
-constexpr std::size_t kHopGranularity = 32;
-/// Distance between the oscillator frequencies of alternating sweeps, as a
-/// fraction of the FFT.
-constexpr std::size_t kPassOffset = 64;
-/// Distance of the local oscillator from the span, relative to its width.
-constexpr double kOscillatorClearance = 0.02;
+// Bins an automatically chosen resolution puts across the span.
+constexpr double AUTO_BINS = 2000.0;
+// Bins in a whole sweep, bounding memory and display work.
+constexpr double MAX_SWEEP_BINS = 1 << 20;
+// Part of the usable bandwidth each hop contributes, avoiding filter edges.
+constexpr double HOP_FRACTION = 0.91;
+// Hops are a multiple of this fraction of the FFT, so that their frequencies do not depend on the
+// resolution.
+constexpr std::size_t HOP_GRANULARITY = 32;
+// Distance between the oscillator frequencies of alternating sweeps, as a fraction of the FFT.
+constexpr std::size_t PASS_OFFSET = 64;
+// Distance of the local oscillator from the span, relative to its width.
+constexpr double OSCILLATOR_CLEARANCE = 0.02;
 
 std::size_t choose_fft_size(const Settings& settings, std::uint32_t sample_rate, double span) {
     const double bins = settings.resolution
                             ? noise_bandwidth(settings.window) * sample_rate / *settings.resolution
-                            : kAutoBins * sample_rate / span;
-    const double limited = std::clamp(bins, double{kMinFftSize}, double{kMaxFftSize});
+                            : AUTO_BINS * sample_rate / span;
+    const double limited = std::clamp(bins, double{MIN_FFT_SIZE}, double{MAX_FFT_SIZE});
     return std::bit_ceil(static_cast<std::size_t>(std::ceil(limited)));
 }
 
 RxConfig make_rx_config(const Capabilities& radio, SampleFormat format, std::uint32_t sample_rate,
                         std::size_t fft_size) {
     // Keeps the configuration stable across all but the largest FFTs.
-    constexpr std::size_t kUsualFftSize = 1 << 16;
+    constexpr std::size_t USUAL_FFT_SIZE = 1 << 16;
 
     RxConfig rx{.format = format,
                 .sample_rate = sample_rate,
                 .bandwidth = std::nullopt,
-                .held_samples = 2 * std::max(fft_size, kUsualFftSize)};
+                .held_samples = 2 * std::max(fft_size, USUAL_FFT_SIZE)};
     if (sample_rate <= radio.native_sample_rate) {
         rx.bandwidth = static_cast<std::uint32_t>(std::min<double>(radio.bandwidth, sample_rate));
     }
     return rx;
 }
 
-/// Rates are octaves below `max_rate`, so that small changes keep the rate.
+// Rates are octaves below `max_rate`, so that small changes keep the rate.
 std::optional<std::uint32_t> slowest_rate_for(const Capabilities& radio, double bandwidth,
                                               std::uint32_t max_rate) {
     std::optional<std::uint32_t> slowest;
@@ -69,11 +68,11 @@ struct Tuning {
     double center;
 };
 
-/// Places the local oscillator beside the span instead of in its middle, where it
-/// would leave a spike and mirror one half of the spectrum onto the other.
+// Places the local oscillator beside the span instead of in its middle, where it would leave a
+// spike and mirror one half of the spectrum onto the other.
 std::optional<Tuning> offset_tuning(const Settings& settings, const Capabilities& radio,
                                     const Span& span) {
-    const double clearance = span.width() * kOscillatorClearance;
+    const double clearance = span.width() * OSCILLATOR_CLEARANCE;
     const std::uint32_t max_rate =
         std::min(radio.max_sample_rate(settings.format), radio.native_sample_rate);
     const auto rate = slowest_rate_for(radio, 2.0 * (span.width() + clearance), max_rate);
@@ -110,18 +109,18 @@ RealtimePlan plan_realtime(const Settings& settings, const Capabilities& radio, 
 std::expected<Plan, std::string> plan_sweep(const Settings& settings, const Capabilities& radio,
                                             const Span& span) {
     const std::uint32_t sample_rate = radio.max_sample_rate(settings.format);
-    const double hop_width = radio.usable_bandwidth(sample_rate) * kHopFraction;
+    const double hop_width = radio.usable_bandwidth(sample_rate) * HOP_FRACTION;
 
     const auto finest =
-        std::bit_floor(static_cast<std::size_t>(kMaxSweepBins / span.width() * sample_rate));
+        std::bit_floor(static_cast<std::size_t>(MAX_SWEEP_BINS / span.width() * sample_rate));
     const std::size_t fft_size = std::min(
-        std::max(choose_fft_size(settings, sample_rate, span.width()), kMinSweepFftSize), finest);
+        std::max(choose_fft_size(settings, sample_rate, span.width()), MIN_SWEEP_FFT_SIZE), finest);
     const RxConfig rx = make_rx_config(radio, settings.format, sample_rate, fft_size);
     const double width = bin_width(rx, fft_size);
 
-    // Hops sit on a fixed grid that starts at the radio's lowest frequency. Moving
-    // the span then mostly revisits hops the radio already knows.
-    const std::size_t granule = fft_size / kHopGranularity;
+    // Hops sit on a fixed grid that starts at the radio's lowest frequency. Moving the span then
+    // mostly revisits hops the radio already knows.
+    const std::size_t granule = fft_size / HOP_GRANULARITY;
     const std::size_t bins_per_hop =
         static_cast<std::size_t>(hop_width / width) / (2 * granule) * (2 * granule);
     const auto bin_at = [&](double hz) { return (hz - radio.frequency.start) / width; };
@@ -153,7 +152,7 @@ std::expected<Plan, std::string> plan_sweep(const Settings& settings, const Capa
         for (std::size_t index = 0; index < needed; ++index) {
             const std::size_t band = (first_band + index) * bins_per_hop;
             const std::size_t center =
-                std::min(band + bins_per_hop / 2, highest_center) - pass * (fft_size / kPassOffset);
+                std::min(band + bins_per_hop / 2, highest_center) - pass * (fft_size / PASS_OFFSET);
             const std::size_t begin = std::max(band, first);
             const std::size_t end = std::min(band + bins_per_hop, last + 1);
             const double hz = radio.frequency.start + static_cast<double>(center) * width;
@@ -168,7 +167,7 @@ std::expected<Plan, std::string> plan_sweep(const Settings& settings, const Capa
     return plan;
 }
 
-}  // namespace
+} // namespace
 
 std::chrono::duration<double> SweepPlan::duration() const {
     const auto samples = static_cast<double>(samples_per_hop() * hops_per_sweep);
@@ -205,4 +204,4 @@ std::uint64_t settle_samples(const Settings& settings, const RxConfig& rx) {
     return static_cast<std::uint64_t>(std::ceil(settle.count() * rx.sample_rate));
 }
 
-}  // namespace specan
+} // namespace specan

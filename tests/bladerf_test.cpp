@@ -21,7 +21,7 @@ std::unique_ptr<Radio> connect() {
     return std::make_unique<BladeRf>();
 }
 
-Settings with_span(Span span, SampleFormat format = SampleFormat::kSc16Q11) {
+Settings with_span(Span span, SampleFormat format = SampleFormat::sc16_q11) {
     Settings settings;
     settings.span = span;
     settings.format = format;
@@ -31,12 +31,12 @@ Settings with_span(Span span, SampleFormat format = SampleFormat::kSc16Q11) {
 bool shows_tone(const Spectrum& spectrum) {
     const auto strongest = std::ranges::max_element(spectrum.mean);
     const auto bin = static_cast<std::size_t>(strongest - spectrum.mean.begin());
-    return std::abs(spectrum.frequency(bin) - fake_bladerf::kTone) <= spectrum.bin_width &&
-           std::abs(*strongest - fake_bladerf::kToneLevel) < 2.0F;
+    return std::abs(spectrum.frequency(bin) - fake_bladerf::TONE) <= spectrum.bin_width &&
+           std::abs(*strongest - fake_bladerf::TONE_LEVEL) < 2.0F;
 }
 
-/// Counts spectra of a span that do not show the tone where it belongs, leaving
-/// out the first sweep, in which an oscillator may obscure it.
+// Counts spectra of a span that do not show the tone where it belongs, leaving out the first sweep,
+// in which an oscillator may obscure it.
 int mislabeled_spectra(Engine& engine, const Settings& settings) {
     engine.apply(settings);
     const auto deadline = std::chrono::steady_clock::now() + 20s;
@@ -71,7 +71,7 @@ std::string failure(const std::function<void()>& action) {
     return "";
 }
 
-}  // namespace
+} // namespace
 
 TEST_CASE("every board is driven by the rules") {
     fake_bladerf::Behavior board;
@@ -101,8 +101,8 @@ TEST_CASE("oversampling is entered and left cleanly") {
     {
         Engine engine(with_span(Span::around(1002e6, 5e6)), connect, [] {});
         for (const Settings& settings :
-             {with_span(Span::around(1010e6, 90e6), SampleFormat::kSc8Q7),
-              with_span({700e6, 1400e6}, SampleFormat::kSc8Q7),
+             {with_span(Span::around(1010e6, 90e6), SampleFormat::sc8_q7),
+              with_span({700e6, 1400e6}, SampleFormat::sc8_q7),
               with_span(Span::around(1002e6, 5e6))}) {
             CAPTURE(settings.span.start);
             CHECK(mislabeled_spectra(engine, settings) == 0);
@@ -145,7 +145,7 @@ TEST_CASE("blocks outlive their stream and radio") {
     Block block;
     {
         BladeRf radio;
-        radio.configure({.format = SampleFormat::kSc16Q11,
+        radio.configure({.format = SampleFormat::sc16_q11,
                          .sample_rate = 30'720'000,
                          .bandwidth = 20'000'000,
                          .held_samples = 65536},
@@ -155,7 +155,7 @@ TEST_CASE("blocks outlive their stream and radio") {
         radio.stop();
     }
     CHECK(read_timestamp(block.bytes()) == 0);
-    CHECK(SampleClock::calibrate({SampleFormat::kSc16Q11, 2048}, block.bytes()));
+    CHECK(SampleClock::calibrate({SampleFormat::sc16_q11, 2048}, block.bytes()));
     block = {};
     CHECK(fake_bladerf::violations() == std::vector<std::string>{});
 }

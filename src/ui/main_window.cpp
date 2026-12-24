@@ -15,9 +15,9 @@
 namespace specan {
 namespace {
 
-constexpr const char* kGlslVersion = "#version 330 core";
-/// Longest time without a new frame, for animations such as a blinking cursor.
-constexpr double kIdleSeconds = 0.1;
+constexpr const char* GLSL_VERSION = "#version 330 core";
+// Longest time without a new frame, for animations such as a blinking cursor.
+constexpr double IDLE_SECONDS = 0.1;
 
 [[noreturn]] void fail(const std::string& operation) {
     const char* reason = nullptr;
@@ -26,7 +26,7 @@ constexpr double kIdleSeconds = 0.1;
                              (reason != nullptr ? reason : "unknown reason"));
 }
 
-}  // namespace
+} // namespace
 
 struct MainWindow::Library {
     Library() {
@@ -34,7 +34,9 @@ struct MainWindow::Library {
             fail("access the display");
         }
     }
-    ~Library() { glfwTerminate(); }
+    ~Library() {
+        glfwTerminate();
+    }
 
     Library(const Library&) = delete;
     Library& operator=(const Library&) = delete;
@@ -59,7 +61,7 @@ MainWindow::MainWindow(const char* title, int width, int height)
     ImGui::GetIO().IniFilename = nullptr;
     theme::apply(scale_);
     ImGui_ImplGlfw_InitForOpenGL(window_, true);
-    ImGui_ImplOpenGL3_Init(kGlslVersion);
+    ImGui_ImplOpenGL3_Init(GLSL_VERSION);
 }
 
 MainWindow::~MainWindow() {
@@ -71,7 +73,7 @@ MainWindow::~MainWindow() {
 
 void MainWindow::run(const std::function<void(float scale)>& draw) {
     while (glfwWindowShouldClose(window_) == GLFW_FALSE) {
-        glfwWaitEventsTimeout(kIdleSeconds);
+        glfwWaitEventsTimeout(IDLE_SECONDS);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
@@ -92,4 +94,4 @@ void MainWindow::wake() {
     glfwPostEmptyEvent();
 }
 
-}  // namespace specan
+} // namespace specan

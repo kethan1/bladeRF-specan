@@ -21,13 +21,13 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Seconds = std::chrono::duration<double>;
 
-constexpr const char* kSerial = "fa4ecafe";
-constexpr unsigned kNativeRate = 61'440'000;
-constexpr unsigned kClassicRate = 40'000'000;
-constexpr std::size_t kQuickTuneSlots = 256;
-constexpr std::size_t kRetuneQueue = 16;
-constexpr std::size_t kHeaderBytes = 16;
-constexpr double kSettleSeconds = 150e-6;
+constexpr const char* SERIAL = "fa4ecafe";
+constexpr unsigned NATIVE_RATE = 61'440'000;
+constexpr unsigned CLASSIC_RATE = 40'000'000;
+constexpr std::size_t QUICK_TUNE_SLOTS = 256;
+constexpr std::size_t RETUNE_QUEUE = 16;
+constexpr std::size_t HEADER_BYTES = 16;
+constexpr double SETTLE_SECONDS = 150e-6;
 
 fake_bladerf::Behavior behavior;
 std::mutex record_mutex;
@@ -45,7 +45,7 @@ void pretend_to_work(std::chrono::microseconds duration) {
     std::this_thread::sleep_for(duration);
 }
 
-}  // namespace
+} // namespace
 
 struct bladerf {
     struct Retune {
@@ -53,7 +53,9 @@ struct bladerf {
         std::uint64_t frequency;
     };
 
-    double tick_rate() const { return oversampled ? rate / 2.0 : rate; }
+    double tick_rate() const {
+        return oversampled ? rate / 2.0 : rate;
+    }
     std::uint64_t ticks_now() const {
         return static_cast<std::uint64_t>(Seconds(Clock::now() - enabled_at).count() * tick_rate());
     }
@@ -86,23 +88,21 @@ using StreamState = struct bladerf_stream;
 
 namespace {
 
-/// Fills messages with the tone as seen by the current oscillator.
+// Fills messages with the tone as seen by the current oscillator.
 class Reception {
-public:
+  public:
     explicit Reception(const StreamState& stream)
-        : stream_(stream),
-          device_(*stream.device),
-          bytes_per_sample_(stream.wide ? 4 : 2),
+        : stream_(stream), device_(*stream.device), bytes_per_sample_(stream.wide ? 4 : 2),
           message_bytes_(behavior.high_speed_usb ? 1024 : 2048),
-          samples_per_message_((message_bytes_ - kHeaderBytes) / bytes_per_sample_) {}
+          samples_per_message_((message_bytes_ - HEADER_BYTES) / bytes_per_sample_) {}
 
-    /// Waits until the samples of the next buffer lie in the past, dropping some
-    /// after falling behind.
+    // Waits until the samples of the next buffer lie in the past, dropping some after falling
+    // behind.
     void wait_for_samples() {
-        constexpr double kMaxLagSeconds = 0.05;
+        constexpr double MAX_LAG_SECONDS = 0.05;
         const double now = Seconds(Clock::now() - device_.enabled_at).count() * device_.rate;
         const auto size = static_cast<double>(samples_per_buffer());
-        if (now > static_cast<double>(position_) + size + kMaxLagSeconds * device_.rate) {
+        if (now > static_cast<double>(position_) + size + MAX_LAG_SECONDS * device_.rate) {
             const auto position = static_cast<std::uint64_t>(now - size);
             position_ = position / samples_per_message_ * samples_per_message_;
         }
@@ -118,19 +118,19 @@ public:
                 static_cast<std::uint64_t>(static_cast<double>(position_) / samples_per_tick);
             std::memcpy(message + 4, &ticks, sizeof(ticks));
 
-            const double cycles = (fake_bladerf::kTone - oscillator_at(ticks)) / device_.rate;
+            const double cycles = (fake_bladerf::TONE - oscillator_at(ticks)) / device_.rate;
             const bool settled = ticks >= settled_from_;
             const float amplitude = !settled ? 0.9F : std::abs(cycles) < 0.5 ? 0.1F : 0.0F;
             if (stream_.wide) {
-                write<std::int16_t>(message + kHeaderBytes, cycles, amplitude * 2047.0F);
+                write<std::int16_t>(message + HEADER_BYTES, cycles, amplitude * 2047.0F);
             } else {
-                write<std::int8_t>(message + kHeaderBytes, cycles, amplitude * 127.0F);
+                write<std::int8_t>(message + HEADER_BYTES, cycles, amplitude * 127.0F);
             }
             position_ += samples_per_message_;
         }
     }
 
-private:
+  private:
     std::size_t messages_per_buffer() const {
         return stream_.samples_per_buffer * bytes_per_sample_ / message_bytes_;
     }
@@ -143,15 +143,14 @@ private:
         while (!device_.retunes.empty() && device_.retunes.front().ticks <= ticks) {
             device_.oscillator = device_.retunes.front().frequency;
             settled_from_ =
-                ticks + static_cast<std::uint64_t>(kSettleSeconds * device_.tick_rate());
+                ticks + static_cast<std::uint64_t>(SETTLE_SECONDS * device_.tick_rate());
             device_.retunes.pop_front();
         }
         return static_cast<double>(device_.oscillator);
     }
 
-    template <typename T>
-    void write(std::byte* target, double cycles, float amplitude) {
-        static const auto kSine = [] {
+    template <typename T> void write(std::byte* target, double cycles, float amplitude) {
+        static const auto SINE = [] {
             std::array<float, 4096> table{};
             for (std::size_t n = 0; n < table.size(); ++n) {
                 table[n] = static_cast<float>(
@@ -169,8 +168,8 @@ private:
             random_ = random_ * 1664525U + 1013904223U;
             const float noise = static_cast<float>(random_ >> 24U) / 128.0F - 1.0F;
             const std::uint32_t index = phase >> 20U;
-            samples[2 * n] = static_cast<T>(amplitude * kSine[(index + 1024) % 4096] + noise);
-            samples[2 * n + 1] = static_cast<T>(amplitude * kSine[index] - noise);
+            samples[2 * n] = static_cast<T>(amplitude * SINE[(index + 1024) % 4096] + noise);
+            samples[2 * n + 1] = static_cast<T>(amplitude * SINE[index] - noise);
         }
     }
 
@@ -184,8 +183,7 @@ private:
     std::uint32_t random_ = 1;
 };
 
-template <typename Range>
-int give_range(const bladerf_range** range, Range classic, Range micro) {
+template <typename Range> int give_range(const bladerf_range** range, Range classic, Range micro) {
     static thread_local bladerf_range value;
     const auto [min, max] = behavior.classic ? classic : micro;
     value = {.min = min, .max = max, .step = 1, .scale = 1.0F};
@@ -194,10 +192,10 @@ int give_range(const bladerf_range** range, Range classic, Range micro) {
 }
 
 using Limits = std::pair<std::int64_t, std::int64_t>;
-constexpr Limits kClassicFrequencies{237'500'000, 3'800'000'000};
-constexpr Limits kMicroFrequencies{70'000'000, 6'000'000'000};
+constexpr Limits CLASSIC_FREQUENCIES{237'500'000, 3'800'000'000};
+constexpr Limits MICRO_FREQUENCIES{70'000'000, 6'000'000'000};
 
-}  // namespace
+} // namespace
 
 namespace fake_bladerf {
 
@@ -217,7 +215,7 @@ int times_opened() {
     return opened;
 }
 
-}  // namespace fake_bladerf
+} // namespace fake_bladerf
 
 extern "C" {
 
@@ -234,7 +232,7 @@ const char* bladerf_strerror(int error) {
 
 int bladerf_get_device_list(bladerf_devinfo** devices) {
     *devices = new bladerf_devinfo{};
-    std::strcpy((*devices)->serial, kSerial);
+    std::strcpy((*devices)->serial, SERIAL);
     return 1;
 }
 
@@ -243,7 +241,7 @@ void bladerf_free_device_list(bladerf_devinfo* devices) {
 }
 
 int bladerf_open_with_devinfo(bladerf** device, bladerf_devinfo* info) {
-    require(std::strcmp(info->serial, kSerial) == 0, "opens a listed device");
+    require(std::strcmp(info->serial, SERIAL) == 0, "opens a listed device");
     ++opened;
     *device = new bladerf;
     return 0;
@@ -273,11 +271,11 @@ int bladerf_enable_feature(bladerf* device, bladerf_feature, bool enable) {
 }
 
 int bladerf_get_frequency_range(bladerf*, bladerf_channel, const bladerf_range** range) {
-    return give_range(range, kClassicFrequencies, kMicroFrequencies);
+    return give_range(range, CLASSIC_FREQUENCIES, MICRO_FREQUENCIES);
 }
 
 int bladerf_get_sample_rate_range(bladerf*, bladerf_channel, const bladerf_range** range) {
-    return give_range(range, Limits{80'000, kClassicRate}, Limits{520'834, kNativeRate});
+    return give_range(range, Limits{80'000, CLASSIC_RATE}, Limits{520'834, NATIVE_RATE});
 }
 
 int bladerf_get_bandwidth_range(bladerf*, bladerf_channel, const bladerf_range** range) {
@@ -289,7 +287,7 @@ int bladerf_get_gain_range(bladerf*, bladerf_channel, const bladerf_range** rang
 }
 
 int bladerf_set_frequency(bladerf* device, bladerf_channel, bladerf_frequency hz) {
-    const auto [min, max] = behavior.classic ? kClassicFrequencies : kMicroFrequencies;
+    const auto [min, max] = behavior.classic ? CLASSIC_FREQUENCIES : MICRO_FREQUENCIES;
     const auto signed_hz = static_cast<std::int64_t>(hz);
     require(min <= signed_hz && signed_hz <= max, std::format("{} Hz is in range", hz));
     pretend_to_work(std::chrono::microseconds(500));
@@ -302,8 +300,8 @@ int bladerf_set_sample_rate(bladerf* device, bladerf_channel, bladerf_sample_rat
                             bladerf_sample_rate* actual) {
     require(!device->streaming, "sets the rate before streaming");
     require(device->quick_tunes.empty(), "sets the rate before saving quick tunes");
-    require(device->rate <= kNativeRate, "reopens the device after oversampling");
-    require(rate <= (behavior.classic ? kClassicRate : kNativeRate) || device->oversampled,
+    require(device->rate <= NATIVE_RATE, "reopens the device after oversampling");
+    require(rate <= (behavior.classic ? CLASSIC_RATE : NATIVE_RATE) || device->oversampled,
             std::format("{} S/s is in range", rate));
     device->rate = *actual = rate;
     return 0;
@@ -340,7 +338,7 @@ int bladerf_get_timestamp(bladerf* device, bladerf_direction, bladerf_timestamp*
 
 int bladerf_get_quick_tune(bladerf* device, bladerf_channel, bladerf_quick_tune* tune) {
     const std::size_t slot = device->quick_tunes.size();
-    require(behavior.classic || slot < kQuickTuneSlots, "stays within the quick tune slots");
+    require(behavior.classic || slot < QUICK_TUNE_SLOTS, "stays within the quick tune slots");
     device->quick_tunes[static_cast<std::uint32_t>(slot)] = device->tuned;
     tune->nfrac = static_cast<std::uint32_t>(slot);
     return 0;
@@ -355,7 +353,7 @@ int bladerf_schedule_retune(bladerf* device, bladerf_channel, bladerf_timestamp 
     pretend_to_work(std::chrono::microseconds(60));
 
     const std::lock_guard lock(device->mutex);
-    if (device->retunes.size() >= kRetuneQueue) {
+    if (device->retunes.size() >= RETUNE_QUEUE) {
         return BLADERF_ERR_QUEUE_FULL;
     }
     require(device->retunes.empty() || device->retunes.back().ticks <= ticks,
@@ -400,9 +398,9 @@ int bladerf_stream(struct bladerf_stream* stream, bladerf_channel_layout) {
     device.streaming = true;
 
     Reception reception(*stream);
-    std::vector<void*> queue(
-        stream->buffers.begin(),
-        stream->buffers.begin() + static_cast<std::ptrdiff_t>(stream->transfers));
+    std::vector<void*> queue(stream->buffers.begin(),
+                             stream->buffers.begin() +
+                                 static_cast<std::ptrdiff_t>(stream->transfers));
     int status = 0;
     for (std::size_t slot = 0;; slot = (slot + 1) % queue.size()) {
         const double now = Seconds(Clock::now() - device.enabled_at).count();
@@ -429,4 +427,4 @@ void bladerf_deinit_stream(struct bladerf_stream* stream) {
     delete stream;
 }
 
-}  // extern "C"
+} // extern "C"

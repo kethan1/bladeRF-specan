@@ -14,21 +14,21 @@
 namespace specan {
 namespace {
 
-constexpr float kLabelWidth = 6.0F;
+constexpr float LABEL_WIDTH = 6.0F;
 
 void section(const char* title) {
     ImGui::Dummy({0.0F, ImGui::GetStyle().ItemSpacing.y});
-    ImGui::PushStyleColor(ImGuiCol_Text, theme::kInk);
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::INK);
     ImGui::TextUnformatted(title);
     ImGui::PopStyleColor();
 }
 
-/// Moves to the column of widgets, which all start at the same position.
+// Moves to the column of widgets, which all start at the same position.
 void indent() {
-    ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + kLabelWidth * ImGui::GetFontSize());
+    ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + LABEL_WIDTH * ImGui::GetFontSize());
 }
 
-/// Puts a label in front of the next widget, which takes up the rest of the row.
+// Puts a label in front of the next widget, which takes up the rest of the row.
 void label(const char* text) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(text);
@@ -68,7 +68,7 @@ void duration_input(const char* text, Duration& duration, int min, int max, cons
 }
 
 std::string describe_format(SampleFormat format, const std::optional<Capabilities>& radio) {
-    const char* bits = format == SampleFormat::kSc16Q11 ? "12-bit" : "8-bit";
+    const char* bits = format == SampleFormat::sc16_q11 ? "12-bit" : "8-bit";
     if (!radio) {
         return bits;
     }
@@ -78,7 +78,7 @@ std::string describe_format(SampleFormat format, const std::optional<Capabilitie
 
 void draw_traces(Traces& traces, ControlActions& actions) {
     section("Traces");
-    for (const TraceKind kind : kTraceKinds) {
+    for (const TraceKind kind : TRACE_KINDS) {
         ImGui::Checkbox(std::string(name(kind)).c_str(), &traces.visible(kind));
         ImGui::SameLine();
         const ImVec2 corner = ImGui::GetCursorScreenPos();
@@ -87,13 +87,13 @@ void draw_traces(Traces& traces, ControlActions& actions) {
         ImGui::GetWindowDrawList()->AddLine({corner.x, middle}, {corner.x + 0.8F * size, middle},
                                             theme::trace_color(kind), 2.0F);
         ImGui::Dummy({size, size});
-        if (kind == TraceKind::kLive || kind == TraceKind::kMaxHold) {
+        if (kind == TraceKind::live || kind == TraceKind::max_hold) {
             ImGui::SameLine(ImGui::GetWindowWidth() / 2.0F);
         }
     }
     TraceDetector detector = traces.detector();
-    choice("Detector", detector, std::array{TraceDetector::kAverage, TraceDetector::kPeak},
-           [](TraceDetector d) { return d == TraceDetector::kPeak ? "Peak" : "Average"; });
+    choice("Detector", detector, std::array{TraceDetector::average, TraceDetector::peak},
+           [](TraceDetector d) { return d == TraceDetector::peak ? "Peak" : "Average"; });
     traces.set_detector(detector);
     indent();
     actions.clear |= ImGui::Button("Clear");
@@ -107,7 +107,7 @@ void draw_display(Settings& settings, Levels& levels, Colormap& colors, ControlA
     ImGui::DragFloat("##Range", &levels.range, 0.5F, 10.0F, 200.0F, "%.0f dB");
     indent();
     actions.fit_levels |= ImGui::Button("Fit to signal");
-    choice("Colors", colors, kColormaps, [](Colormap map) { return name(map); });
+    choice("Colors", colors, COLORMAPS, [](Colormap map) { return name(map); });
     label("Density");
     ImGui::Checkbox("In real time", &settings.density);
     label("DC spike");
@@ -167,8 +167,8 @@ void draw_markers(Markers& markers, const Traces& traces, const Span& span) {
     const bool empty = markers.frequencies().empty();
     ImGui::BeginDisabled(empty);
     for (const auto& [text, direction, hint] :
-         {std::tuple{"<", Markers::Direction::kLower, "Next signal below"},
-          std::tuple{">", Markers::Direction::kHigher, "Next signal above"}}) {
+         {std::tuple{"<", Markers::Direction::lower, "Next signal below"},
+          std::tuple{">", Markers::Direction::higher, "Next signal above"}}) {
         ImGui::SameLine();
         if (ImGui::Button(text)) {
             markers.step(traces, direction);
@@ -177,7 +177,7 @@ void draw_markers(Markers& markers, const Traces& traces, const Span& span) {
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(markers.frequencies().size() == Markers::kMax);
+    ImGui::BeginDisabled(markers.frequencies().size() == Markers::MAX);
     if (ImGui::Button("Add")) {
         markers.add(span.center());
     }
@@ -196,7 +196,7 @@ void draw_markers(Markers& markers, const Traces& traces, const Span& span) {
     }
 }
 
-}  // namespace
+} // namespace
 
 ControlActions Controls::draw(Settings& settings, const Status& status, const Span& bounds,
                               DisplayState display) {
@@ -218,13 +218,13 @@ void Controls::draw_frequency(Settings& settings, const Span& bounds) {
         span = Span::around(center, span.width()).fit(bounds);
     }
     if (double width = span.width(); frequency_input("Span", width)) {
-        span = Span::around(span.center(), std::max(width, kMinSpan)).fit(bounds);
+        span = Span::around(span.center(), std::max(width, MIN_SPAN)).fit(bounds);
     }
     if (double start = span.start; frequency_input("Start", start)) {
-        span = Span{start, std::max(span.stop, start + kMinSpan)}.fit(bounds);
+        span = Span{start, std::max(span.stop, start + MIN_SPAN)}.fit(bounds);
     }
     if (double stop = span.stop; frequency_input("Stop", stop)) {
-        span = Span{std::min(span.start, stop - kMinSpan), stop}.fit(bounds);
+        span = Span{std::min(span.start, stop - MIN_SPAN), stop}.fit(bounds);
     }
     indent();
     if (ImGui::Button("Full range")) {
@@ -251,31 +251,31 @@ bool Controls::frequency_input(const char* text, double& hz) {
 }
 
 void Controls::draw_receiver(Settings& settings, const std::optional<Capabilities>& radio) {
-    constexpr int kDefaultGain = 30;
+    constexpr int DEFAULT_GAIN = 30;
 
     section("Receiver");
     const auto [min, max] = radio ? std::pair(radio->min_gain, radio->max_gain) : std::pair(0, 60);
     bool automatic = !settings.gain;
     label("Gain");
     if (ImGui::Checkbox("Automatic##gain", &automatic)) {
-        settings.gain = automatic ? Gain() : std::clamp(kDefaultGain, min, max);
+        settings.gain = automatic ? Gain() : std::clamp(DEFAULT_GAIN, min, max);
     }
     if (settings.gain) {
         label("");
         ImGui::SliderInt("##Gain level", &*settings.gain, min, max, "%d dB");
     }
 
-    std::vector formats = {SampleFormat::kSc16Q11};
+    std::vector formats = {SampleFormat::sc16_q11};
     if (radio && radio->narrow_sample_rate) {
-        formats.push_back(SampleFormat::kSc8Q7);
+        formats.push_back(SampleFormat::sc8_q7);
     }
     choice("Samples", settings.format, formats,
            [&](SampleFormat format) { return describe_format(format, radio); });
 }
 
 void Controls::draw_resolution(Settings& settings, const std::optional<Plan>& plan) {
-    constexpr double kFinest = 1.0;
-    constexpr double kCoarsest = 5e6;
+    constexpr double FINEST = 1.0;
+    constexpr double COARSEST = 5e6;
 
     section("Resolution");
     bool automatic = !settings.resolution;
@@ -289,10 +289,10 @@ void Controls::draw_resolution(Settings& settings, const std::optional<Plan>& pl
     if (settings.resolution) {
         double hz = *settings.resolution;
         if (frequency_input("At most", hz)) {
-            settings.resolution = std::clamp(hz, kFinest, kCoarsest);
+            settings.resolution = std::clamp(hz, FINEST, COARSEST);
         }
     }
-    choice("Window", settings.window, kWindows, [](Window window) { return name(window); });
+    choice("Window", settings.window, WINDOWS, [](Window window) { return name(window); });
 
     if (plan && std::holds_alternative<SweepPlan>(*plan)) {
         label("Dwell");
@@ -301,11 +301,11 @@ void Controls::draw_resolution(Settings& settings, const std::optional<Plan>& pl
         duration_input("Settling", settings.settle, 0, 10'000, "%d µs",
                        "Signal discarded after each retune");
     } else {
-        choice("Overlap", settings.overlap, kOverlaps,
+        choice("Overlap", settings.overlap, OVERLAPS,
                [](Overlap overlap) { return std::format("{}%", percent(overlap)); });
         duration_input("Interval", settings.interval, 5, 1000, "%d ms",
                        "Signal condensed into one spectrum");
     }
 }
 
-}  // namespace specan
+} // namespace specan

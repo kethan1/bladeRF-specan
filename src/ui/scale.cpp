@@ -6,7 +6,7 @@
 namespace specan {
 namespace {
 
-/// Smallest of 1, 2 and 5 times a power of ten that is at least `minimum`.
+// Smallest of 1, 2 and 5 times a power of ten that is at least `minimum`.
 double round_step(double minimum) {
     const double magnitude = std::pow(10.0, std::floor(std::log10(minimum)));
     for (const double factor : {1.0, 2.0, 5.0}) {
@@ -17,7 +17,7 @@ double round_step(double minimum) {
     return 10.0 * magnitude;
 }
 
-}  // namespace
+} // namespace
 
 std::optional<Levels> Levels::fitting(std::span<const float> levels) {
     if (levels.empty() || std::ranges::any_of(levels, [](float l) { return std::isnan(l); })) {
@@ -42,4 +42,4 @@ Scale::Ticks Scale::ticks(float spacing) const {
     return ticks;
 }
 
-}  // namespace specan
+} // namespace specan

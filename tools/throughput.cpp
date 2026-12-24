@@ -23,28 +23,36 @@ namespace {
 
 using Seconds = std::chrono::duration<double>;
 
-constexpr std::size_t kMessageBytes = 2048;
-constexpr std::size_t kMessagesPerBlock = 64;
-constexpr std::size_t kBlocks = 128;
+constexpr std::size_t MESSAGE_BYTES = 2048;
+constexpr std::size_t MESSAGES_PER_BLOCK = 64;
+constexpr std::size_t BLOCKS = 128;
 
-/// Delivers the same blocks as fast as they are taken.
+// Delivers the same blocks as fast as they are taken.
 class Replay final : public Radio {
-public:
+  public:
     explicit Replay(std::atomic<std::uint64_t>& delivered) : delivered_(delivered) {}
-    ~Replay() override { stop(); }
+    ~Replay() override {
+        stop();
+    }
 
-    const Capabilities& capabilities() const override { return capabilities_; }
+    const Capabilities& capabilities() const override {
+        return capabilities_;
+    }
     void configure(const RxConfig& config, std::span<const std::uint64_t>,
                    const Progress&) override {
-        format_ = {config.format, kMessageBytes};
+        format_ = {config.format, MESSAGE_BYTES};
     }
     void set_gain(Gain) override {}
     void tune(std::uint64_t) override {}
-    bool schedule_hop(std::size_t, std::uint64_t) override { return false; }
-    std::uint64_t timestamp() override { return delivered_; }
+    bool schedule_hop(std::size_t, std::uint64_t) override {
+        return false;
+    }
+    std::uint64_t timestamp() override {
+        return delivered_;
+    }
 
     Stream start() override {
-        for (std::size_t n = 0; n < kBlocks; ++n) {
+        for (std::size_t n = 0; n < BLOCKS; ++n) {
             blocks_.add(make_noise(n));
         }
         channel_ = std::make_shared<Channel<Block>>();
@@ -60,17 +68,17 @@ public:
         }
     }
 
-private:
+  private:
     struct alignas(64) Message {
-        std::byte bytes[kMessageBytes];
+        std::byte bytes[MESSAGE_BYTES];
     };
     using Buffer = std::vector<Message>;
 
-    /// Components stay within ±127, which is valid in either format.
+    // Components stay within ±127, which is valid in either format.
     static std::unique_ptr<Buffer> make_noise(std::uint64_t seed) {
-        auto buffer = std::make_unique<Buffer>(kMessagesPerBlock);
+        auto buffer = std::make_unique<Buffer>(MESSAGES_PER_BLOCK);
         auto* samples = reinterpret_cast<std::int16_t*>(buffer->data());
-        for (std::size_t n = 0; n < kMessagesPerBlock * kMessageBytes / sizeof(*samples); ++n) {
+        for (std::size_t n = 0; n < MESSAGES_PER_BLOCK * MESSAGE_BYTES / sizeof(*samples); ++n) {
             seed = seed * 6364136223846793005U + 1442695040888963407U;
             samples[n] = static_cast<std::int8_t>(seed >> 56U);
         }
@@ -91,7 +99,7 @@ private:
             }
             delivered_ = position;
             const std::shared_ptr<Buffer> shared = blocks_.lend(std::move(buffer));
-            channel_->push({{shared, shared->front().bytes}, kMessagesPerBlock * kMessageBytes});
+            channel_->push({{shared, shared->front().bytes}, MESSAGES_PER_BLOCK * MESSAGE_BYTES});
         }
     }
 
@@ -104,7 +112,7 @@ private:
 };
 
 void measure(SampleFormat format, Overlap overlap, bool density) {
-    const double rate = format == SampleFormat::kSc8Q7 ? 122.88e6 : 61.44e6;
+    const double rate = format == SampleFormat::sc8_q7 ? 122.88e6 : 61.44e6;
     Settings settings;
     settings.span = Span::around(1e9, 0.75 * rate);
     settings.format = format;
@@ -124,20 +132,20 @@ void measure(SampleFormat format, Overlap overlap, bool density) {
     const double busy = static_cast<double>(std::clock() - processor_time) / CLOCKS_PER_SEC;
 
     std::cout << std::format("{:>7}  {:>6}%  {:>7}  {:>6.0f} MS/s  {:>6.0f} MS/s  {:>5.2f}\n",
-                             format == SampleFormat::kSc8Q7 ? "8-bit" : "12-bit", percent(overlap),
+                             format == SampleFormat::sc8_q7 ? "8-bit" : "12-bit", percent(overlap),
                              density ? "yes" : "no", samples / elapsed / 1e6, samples / busy / 1e6,
                              rate * busy / samples)
               << std::flush;
 }
 
-}  // namespace
+} // namespace
 
 int main() {
     std::cout << "samples  overlap  density   throughput     per core  cores for real time\n";
-    for (const SampleFormat format : {SampleFormat::kSc16Q11, SampleFormat::kSc8Q7}) {
-        measure(format, Overlap::kNone, false);
-        measure(format, Overlap::kHalf, false);
-        measure(format, Overlap::kHalf, true);
-        measure(format, Overlap::kThreeQuarters, true);
+    for (const SampleFormat format : {SampleFormat::sc16_q11, SampleFormat::sc8_q7}) {
+        measure(format, Overlap::none, false);
+        measure(format, Overlap::half, false);
+        measure(format, Overlap::half, true);
+        measure(format, Overlap::three_quarters, true);
     }
 }

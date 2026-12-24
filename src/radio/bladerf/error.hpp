@@ -9,7 +9,7 @@
 
 namespace specan {
 
-/// Throws if a libbladeRF call failed. Returns the count some calls report.
+// Throws if a libbladeRF call failed. Returns the count some calls report.
 inline int check(int status, std::string_view operation) {
     if (status < 0) {
         throw RadioError(std::format("could not {}: {}", operation, bladerf_strerror(status)));
@@ -17,4 +17,4 @@ inline int check(int status, std::string_view operation) {
     return status;
 }
 
-}  // namespace specan
+} // namespace specan

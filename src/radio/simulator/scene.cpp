@@ -11,15 +11,15 @@
 namespace specan {
 namespace {
 
-/// Gain at which the levels below apply.
-constexpr int kReferenceGain = 30;
-/// Receiver noise in dBFS per hertz.
-constexpr double kNoiseDensity = -148.0;
-constexpr float kDisturbance = 100.0F;
-constexpr std::size_t kNoiseSize = 1 << 16;
-/// Length of the repeating waveform behind each modulated signal.
-constexpr std::size_t kLoopSize = 1 << 15;
-constexpr std::size_t kMaxViews = 512;
+// Gain at which the levels below apply.
+constexpr int REFERENCE_GAIN = 30;
+// Receiver noise in dBFS per hertz.
+constexpr double NOISE_DENSITY = -148.0;
+constexpr float DISTURBANCE = 100.0F;
+constexpr std::size_t NOISE_SIZE = 1 << 16;
+// Length of the repeating waveform behind each modulated signal.
+constexpr std::size_t LOOP_SIZE = 1 << 15;
+constexpr std::size_t MAX_VIEWS = 512;
 
 struct Constant {};
 
@@ -28,7 +28,7 @@ struct Bursts {
     double duty;
 };
 
-/// Jumps to a random megahertz channel every slot.
+// Jumps to a random megahertz channel every slot.
 struct Hopping {
     std::uint64_t channels;
     double slot;
@@ -52,32 +52,32 @@ void add_loop(std::span<std::complex<float>> signal, std::span<const std::comple
     }
 }
 
-/// Advances several phasors in parallel so that the loop can be vectorised.
+// Advances several phasors in parallel so that the loop can be vectorized.
 void add_tone(std::span<std::complex<float>> signal, float level, double cycles_per_sample,
               std::uint64_t position) {
-    constexpr std::size_t kLanes = 8;
+    constexpr std::size_t LANES = 8;
     const auto phase = [&](double samples) {
         double whole = 0.0;
         return 2.0 * std::numbers::pi * std::modf(cycles_per_sample * samples, &whole);
     };
-    std::array<float, kLanes> re{};
-    std::array<float, kLanes> im{};
-    for (std::size_t lane = 0; lane < kLanes; ++lane) {
+    std::array<float, LANES> re{};
+    std::array<float, LANES> im{};
+    for (std::size_t lane = 0; lane < LANES; ++lane) {
         const double start = phase(static_cast<double>(position + lane));
         re[lane] = level * static_cast<float>(std::cos(start));
         im[lane] = level * static_cast<float>(std::sin(start));
     }
-    const auto step_re = static_cast<float>(std::cos(phase(kLanes)));
-    const auto step_im = static_cast<float>(std::sin(phase(kLanes)));
+    const auto step_re = static_cast<float>(std::cos(phase(LANES)));
+    const auto step_im = static_cast<float>(std::sin(phase(LANES)));
 
     auto* out = reinterpret_cast<float*>(signal.data());
-    for (std::size_t n = 0; n < signal.size(); n += kLanes) {
-        const std::size_t count = std::min(kLanes, signal.size() - n);
+    for (std::size_t n = 0; n < signal.size(); n += LANES) {
+        const std::size_t count = std::min(LANES, signal.size() - n);
         for (std::size_t lane = 0; lane < count; ++lane) {
             out[2 * (n + lane)] += re[lane];
             out[2 * (n + lane) + 1] += im[lane];
         }
-        for (std::size_t lane = 0; lane < kLanes; ++lane) {
+        for (std::size_t lane = 0; lane < LANES; ++lane) {
             const float next = re[lane] * step_re - im[lane] * step_im;
             im[lane] = re[lane] * step_im + im[lane] * step_re;
             re[lane] = next;
@@ -85,19 +85,23 @@ void add_tone(std::span<std::complex<float>> signal, float level, double cycles_
     }
 }
 
-}  // namespace
+} // namespace
 
 struct Scene::Emitter {
     double megahertz;
-    /// Zero for a plain carrier.
+    // Zero for a plain carrier.
     double bandwidth_megahertz;
-    /// Total power in dBFS.
+    // Total power in dBFS.
     double level;
     Activity activity = Constant{};
 
-    double center() const { return megahertz * 1e6; }
-    double bandwidth() const { return bandwidth_megahertz * 1e6; }
-    /// Largest distance from the centre at which the emitter transmits.
+    double center() const {
+        return megahertz * 1e6;
+    }
+    double bandwidth() const {
+        return bandwidth_megahertz * 1e6;
+    }
+    // Largest distance from the center at which the emitter transmits.
     double reach() const {
         const auto* hopping = std::get_if<Hopping>(&activity);
         return hopping != nullptr ? static_cast<double>(hopping->channels) * 0.5e6
@@ -105,7 +109,7 @@ struct Scene::Emitter {
     }
 };
 
-/// Signals visible at one tuning.
+// Signals visible at one tuning.
 struct Scene::View {
     struct Tone {
         float level;
@@ -117,7 +121,7 @@ struct Scene::View {
         Activity activity;
     };
 
-    /// Sum of all modulated signals that are always on.
+    // Sum of all modulated signals that are always on.
     std::vector<std::complex<float>> constant;
     std::vector<Tone> tones;
     std::vector<Intermittent> intermittent;
@@ -126,7 +130,7 @@ struct Scene::View {
 namespace {
 
 const std::vector<Scene::Emitter>& emitters() {
-    static const std::vector<Scene::Emitter> kEmitters = {
+    static const std::vector<Scene::Emitter> EMITTERS = {
         // FM broadcast
         {88.5, 0.18, -58.0},
         {90.3, 0.18, -66.0},
@@ -159,26 +163,26 @@ const std::vector<Scene::Emitter>& emitters() {
         {5210.0, 76.0, -47.0, Bursts{0.0033, 0.35}},
         {5785.0, 36.0, -50.0, Bursts{0.0061, 0.40}},
     };
-    return kEmitters;
+    return EMITTERS;
 }
 
-/// Noise confined to the part of the emitter's band that is in view.
+// Noise confined to the part of the emitter's band that is in view.
 std::vector<std::complex<float>> modulated(const Scene::Emitter& emitter, double offset,
                                            double sample_rate, Random& random) {
-    static const Fft fft(kLoopSize, Fft::Direction::kBackward);
+    static const Fft fft(LOOP_SIZE, Fft::Direction::backward);
 
-    const double bin = sample_rate / kLoopSize;
+    const double bin = sample_rate / LOOP_SIZE;
     const double occupied = std::max(emitter.bandwidth() / bin, 1.0);
     const float level = amplitude(emitter.level) / static_cast<float>(std::sqrt(occupied));
 
-    ComplexVector spectrum(kLoopSize);
-    for (std::size_t n = 0; n < kLoopSize; ++n) {
-        const double index = static_cast<double>(n) - (n < kLoopSize / 2 ? 0.0 : kLoopSize);
+    ComplexVector spectrum(LOOP_SIZE);
+    for (std::size_t n = 0; n < LOOP_SIZE; ++n) {
+        const double index = static_cast<double>(n) - (n < LOOP_SIZE / 2 ? 0.0 : LOOP_SIZE);
         if (std::abs(index * bin - offset) <= emitter.bandwidth() / 2.0) {
             spectrum[n] = random.normal() * level;
         }
     }
-    ComplexVector loop(kLoopSize);
+    ComplexVector loop(LOOP_SIZE);
     fft.execute(spectrum, loop);
     return {loop.begin(), loop.end()};
 }
@@ -198,7 +202,7 @@ double hopping_shift(const Activity& activity, double time) {
     return (channel - static_cast<double>(hopping->channels / 2)) * 1e6;
 }
 
-}  // namespace
+} // namespace
 
 std::uint64_t Random::next() {
     state_ += 0x9e3779b97f4a7c15U;
@@ -217,8 +221,8 @@ std::complex<float> Random::normal() {
     return std::polar(magnitude, uniform() * 2.0F * std::numbers::pi_v<float>);
 }
 
-Scene::Scene(std::uint32_t sample_rate) : sample_rate_(sample_rate), noise_(kNoiseSize) {
-    const float level = amplitude(kNoiseDensity + 10.0 * std::log10(sample_rate_));
+Scene::Scene(std::uint32_t sample_rate) : sample_rate_(sample_rate), noise_(NOISE_SIZE) {
+    const float level = amplitude(NOISE_DENSITY + 10.0 * std::log10(sample_rate_));
     std::ranges::generate(noise_, [&] { return random_.normal() * level; });
 }
 
@@ -226,10 +230,10 @@ Scene::~Scene() = default;
 
 std::span<const std::complex<float>> Scene::render(std::uint64_t center, int gain, bool settled,
                                                    std::uint64_t position, std::size_t size) {
-    const auto noise = std::span(noise_).subspan(random_.below(kNoiseSize - size), size);
+    const auto noise = std::span(noise_).subspan(random_.below(NOISE_SIZE - size), size);
     signal_.assign(noise.begin(), noise.end());
 
-    float scale = amplitude(gain - kReferenceGain);
+    float scale = amplitude(gain - REFERENCE_GAIN);
     if (settled) {
         const View& visible = view(center);
         const double time = static_cast<double>(position) / sample_rate_;
@@ -246,7 +250,7 @@ std::span<const std::complex<float>> Scene::render(std::uint64_t center, int gai
             }
         }
     } else {
-        scale *= kDisturbance;
+        scale *= DISTURBANCE;
     }
     for (auto& sample : signal_) {
         sample *= scale;
@@ -258,11 +262,11 @@ const Scene::View& Scene::view(std::uint64_t center) {
     if (const auto known = views_.find(center); known != views_.end()) {
         return *known->second;
     }
-    if (views_.size() >= kMaxViews) {
+    if (views_.size() >= MAX_VIEWS) {
         views_.clear();
     }
     auto view = std::make_unique<View>();
-    view->constant.resize(kLoopSize);
+    view->constant.resize(LOOP_SIZE);
     for (const Emitter& emitter : emitters()) {
         const double offset = emitter.center() - static_cast<double>(center);
         if (std::abs(offset) - emitter.reach() >= sample_rate_ / 2.0) {
@@ -282,4 +286,4 @@ const Scene::View& Scene::view(std::uint64_t center) {
     return *views_.emplace(center, std::move(view)).first->second;
 }
 
-}  // namespace specan
+} // namespace specan

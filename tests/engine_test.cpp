@@ -14,17 +14,17 @@ using namespace specan;
 
 namespace {
 
-const Capabilities kMicro{.model = "test",
-                          .serial = "",
-                          .frequency = {70e6, 6e9},
-                          .min_gain = -15,
-                          .max_gain = 60,
-                          .bandwidth = 56e6,
-                          .min_sample_rate = 520'834,
-                          .native_sample_rate = 61'440'000,
-                          .wide_sample_rate = 61'440'000,
-                          .narrow_sample_rate = 122'880'000,
-                          .max_hops = 256};
+const Capabilities MICRO{.model = "test",
+                         .serial = "",
+                         .frequency = {70e6, 6e9},
+                         .min_gain = -15,
+                         .max_gain = 60,
+                         .bandwidth = 56e6,
+                         .min_sample_rate = 520'834,
+                         .native_sample_rate = 61'440'000,
+                         .wide_sample_rate = 61'440'000,
+                         .narrow_sample_rate = 122'880'000,
+                         .max_hops = 256};
 
 Settings with_span(Span span) {
     Settings settings;
@@ -33,18 +33,18 @@ Settings with_span(Span span) {
 }
 
 RealtimePlan realtime(const Settings& settings) {
-    return std::get<RealtimePlan>(make_plan(settings, kMicro).value());
+    return std::get<RealtimePlan>(make_plan(settings, MICRO).value());
 }
 
-SweepPlan sweep(const Settings& settings, const Capabilities& radio = kMicro) {
+SweepPlan sweep(const Settings& settings, const Capabilities& radio = MICRO) {
     return std::get<SweepPlan>(make_plan(settings, radio).value());
 }
 
-/// Messages of eight samples that hold their own position in both components.
+// Messages of eight samples that hold their own position in both components.
 class Recording {
-public:
-    static constexpr WireFormat kFormat{SampleFormat::kSc16Q11, 48};
-    static constexpr std::uint64_t kSamples = 8;
+  public:
+    static constexpr WireFormat FORMAT{SampleFormat::sc16_q11, 48};
+    static constexpr std::uint64_t SAMPLES = 8;
 
     static Block block(std::initializer_list<std::uint64_t> timestamps) {
         struct alignas(16) Message {
@@ -66,8 +66,8 @@ public:
     }
 
     static History history(std::initializer_list<std::initializer_list<std::uint64_t>> blocks) {
-        const Block regular = block({0, kSamples});
-        History history(kFormat, *SampleClock::calibrate(kFormat, regular.bytes()));
+        const Block regular = block({0, SAMPLES});
+        History history(FORMAT, *SampleClock::calibrate(FORMAT, regular.bytes()));
         for (const auto& timestamps : blocks) {
             history.push(block(timestamps));
         }
@@ -75,14 +75,14 @@ public:
     }
 };
 
-/// Mean of the samples in a frame, which is their power at DC.
+// Mean of the samples in a frame, which is their power at DC.
 double mean_of_frame(const History::Run& run, std::uint64_t position, std::size_t size) {
-    SpectrumEstimator estimator(size, Window::kRectangular, 1.0F);
+    SpectrumEstimator estimator(size, Window::rectangular, 1.0F);
     run.load(estimator, position);
     return std::sqrt(estimator.estimate()[0] / 2.0);
 }
 
-}  // namespace
+} // namespace
 
 TEST_CASE("narrow spans run at the slowest sufficient rate") {
     CHECK(realtime(with_span(Span::around(1e9, 55e6))).rx.sample_rate == 61'440'000);
@@ -95,15 +95,15 @@ TEST_CASE("the oscillator stays out of view when bandwidth allows") {
         const Span span{start, start + 20e6};
         const auto center = static_cast<double>(realtime(with_span(span)).center);
         CHECK_FALSE(span.contains(center));
-        CHECK(kMicro.frequency.contains(center));
+        CHECK(MICRO.frequency.contains(center));
     }
     CHECK(realtime(with_span(Span::around(1e9, 50e6))).center == 1'000'000'000);
 }
 
 TEST_CASE("eight-bit samples widen the real-time span") {
     Settings settings = with_span(Span::around(1e9, 90e6));
-    CHECK(std::holds_alternative<SweepPlan>(*make_plan(settings, kMicro)));
-    settings.format = SampleFormat::kSc8Q7;
+    CHECK(std::holds_alternative<SweepPlan>(*make_plan(settings, MICRO)));
+    settings.format = SampleFormat::sc8_q7;
     const RealtimePlan plan = realtime(settings);
     CHECK(plan.rx.sample_rate == 122'880'000);
     CHECK_FALSE(plan.rx.bandwidth);
@@ -119,7 +119,7 @@ TEST_CASE("the requested resolution is met") {
     Settings settings = with_span(Span::around(1e9, 20e6));
     for (const double hz : {1e3, 10e3, 100e3}) {
         settings.resolution = hz;
-        const double actual = resolution_bandwidth(*make_plan(settings, kMicro), Window::kHann);
+        const double actual = resolution_bandwidth(*make_plan(settings, MICRO), Window::hann);
         CHECK(actual <= hz);
         CHECK(actual > hz / 2.0);
     }
@@ -129,7 +129,7 @@ TEST_CASE("hops cover the sweep without holes") {
     for (const Span span : {Span{70e6, 6e9}, Span{433e6, 950e6}, Span{5.9e9, 6e9}}) {
         const SweepPlan plan = sweep(with_span(span));
         const double width = bin_width(plan.rx, plan.fft_size);
-        const double usable = kMicro.usable_bandwidth(plan.rx.sample_rate) / 2.0;
+        const double usable = MICRO.usable_bandwidth(plan.rx.sample_rate) / 2.0;
         const auto offset = [&](std::size_t bin) {
             return (static_cast<double>(bin) - static_cast<double>(plan.fft_size / 2)) * width;
         };
@@ -143,7 +143,7 @@ TEST_CASE("hops cover the sweep without holes") {
             CHECK(std::abs(actual - expected) <= 0.5);
             CHECK(offset(hop.source) >= -usable);
             CHECK(offset(hop.source + hop.bins) <= usable);
-            CHECK(kMicro.frequency.contains(static_cast<double>(hop.center)));
+            CHECK(MICRO.frequency.contains(static_cast<double>(hop.center)));
         }
         CHECK(covered == 2 * plan.bins);
         CHECK(std::abs(plan.start - span.start) <= width);
@@ -154,7 +154,7 @@ TEST_CASE("hops cover the sweep without holes") {
 
 TEST_CASE("alternating sweeps place the oscillator differently") {
     const SweepPlan plan = sweep(with_span({70e6, 6e9}));
-    const double obscured = static_cast<double>(main_lobe_half_width(Window::kFlatTop)) *
+    const double obscured = static_cast<double>(main_lobe_half_width(Window::flat_top)) *
                             bin_width(plan.rx, plan.fft_size);
     for (std::size_t hop = 0; hop < plan.hops_per_sweep; ++hop) {
         const std::uint64_t first = plan.hops[hop].center;
@@ -185,7 +185,7 @@ TEST_CASE("moving a sweep revisits the same hops") {
 
 TEST_CASE("sweeps respect the limits of the radio and the display") {
     Settings settings = with_span({70e6, 6e9});
-    Capabilities radio = kMicro;
+    Capabilities radio = MICRO;
     radio.max_hops = 150;
     const SweepPlan single = sweep(settings, radio);
     CHECK(single.hops.size() == single.hops_per_sweep);
@@ -198,7 +198,7 @@ TEST_CASE("sweeps respect the limits of the radio and the display") {
 }
 
 TEST_CASE("empty spans are rejected") {
-    CHECK_FALSE(make_plan(with_span({1e9, 1e9}), kMicro));
+    CHECK_FALSE(make_plan(with_span({1e9, 1e9}), MICRO));
 }
 
 TEST_CASE("frames span messages and blocks") {

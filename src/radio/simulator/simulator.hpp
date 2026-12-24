@@ -13,16 +13,18 @@
 
 namespace specan {
 
-/// A bladeRF 2.0 micro surrounded by synthetic signals.
-///
-/// It produces the same byte stream as the hardware, down to timestamps, gaps
-/// and the disturbance while the synthesiser settles.
+// A bladeRF 2.0 micro surrounded by synthetic signals.
+//
+// It produces the same byte stream as the hardware, down to timestamps, gaps and the disturbance
+// while the synthesizer settles.
 class Simulator final : public Radio {
-public:
+  public:
     Simulator();
     ~Simulator() override;
 
-    const Capabilities& capabilities() const override { return capabilities_; }
+    [[nodiscard]] const Capabilities& capabilities() const override {
+        return capabilities_;
+    }
     void configure(const RxConfig& config, std::span<const std::uint64_t> hops,
                    const Progress& progress) override;
     void set_gain(Gain gain) override;
@@ -32,14 +34,14 @@ public:
     Stream start() override;
     void stop() override;
 
-private:
+  private:
     class Tuner;
     class Generator;
 
-    /// Samples generated since the stream started.
-    std::uint64_t position() const;
-    /// Mimics the FPGA, whose counter advances every other oversampled sample.
-    std::uint64_t samples_per_tick() const;
+    // Samples generated since the stream started.
+    [[nodiscard]] std::uint64_t position() const;
+    // Mimics the FPGA, whose counter advances every other oversampled sample.
+    [[nodiscard]] std::uint64_t samples_per_tick() const;
 
     Capabilities capabilities_;
     RxConfig config_;
@@ -50,4 +52,4 @@ private:
     std::jthread worker_;
 };
 
-}  // namespace specan
+} // namespace specan

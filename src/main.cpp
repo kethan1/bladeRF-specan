@@ -18,7 +18,7 @@
 
 namespace {
 
-constexpr std::string_view kUsage = R"(Usage: bladerf-specan [options]
+constexpr std::string_view USAGE = R"(Usage: bladerf-specan [options]
 
   --serial <prefix>  Use the bladeRF whose serial number starts with this
   --simulate         Use synthetic signals instead of a bladeRF
@@ -86,20 +86,20 @@ void run(const Options& options) {
     window.run([&](float scale) { app.draw(scale); });
 }
 
-}  // namespace
+} // namespace
 
 int main(int argc, char** argv) {
     try {
         const Options options =
             parse_options(std::span(argv, static_cast<std::size_t>(argc)).subspan(1));
         if (options.help) {
-            std::cout << kUsage;
+            std::cout << USAGE;
             return EXIT_SUCCESS;
         }
         run(options);
         return EXIT_SUCCESS;
     } catch (const std::invalid_argument& error) {
-        std::cerr << error.what() << "\n\n" << kUsage;
+        std::cerr << error.what() << "\n\n" << USAGE;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
     }

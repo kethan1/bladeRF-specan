@@ -11,28 +11,28 @@
 namespace specan {
 namespace {
 
-constexpr bladerf_channel kRx = BLADERF_CHANNEL_RX(0);
-constexpr std::uint32_t kOversampledRate = 122'880'000;
-/// Quick tunes a bladeRF 2.0 micro can store before it must be reopened.
-constexpr std::size_t kQuickTuneSlots = 256;
-/// Payload that a USB 2.0 connection sustains.
-constexpr std::uint32_t kHighSpeedBytesPerSecond = 36'000'000;
-/// Buffers in flight. At about 0.5 ms each they ride out scheduling hiccups.
-constexpr std::size_t kTransfers = 32;
-/// Buffers beyond those in flight or held, to absorb processing delays.
-constexpr std::size_t kSpareBuffers = 256;
+constexpr bladerf_channel RX = BLADERF_CHANNEL_RX(0);
+constexpr std::uint32_t OVERSAMPLED_RATE = 122'880'000;
+// Quick tunes a bladeRF 2.0 micro can store before it must be reopened.
+constexpr std::size_t QUICK_TUNE_SLOTS = 256;
+// Payload that a USB 2.0 connection sustains.
+constexpr std::uint32_t HIGH_SPEED_BYTES_PER_SECOND = 36'000'000;
+// Buffers in flight. At about 0.5 ms each they ride out scheduling hiccups.
+constexpr std::size_t TRANSFERS = 32;
+// Buffers beyond those in flight or held, to absorb processing delays.
+constexpr std::size_t SPARE_BUFFERS = 256;
 
-/// libbladeRF 2.6 renumbered the sample formats, so a program built for an older
-/// version would silently stream the wrong one, and the other way around.
+// libbladeRF 2.6 renumbered the sample formats, so a program built for an older version would
+// silently stream the wrong one, and the other way around.
 void require_matching_library() {
-    constexpr unsigned kMajor = LIBBLADERF_API_VERSION >> 24U;
-    constexpr unsigned kMinor = (LIBBLADERF_API_VERSION >> 16U) & 0xffU;
+    constexpr unsigned MAJOR = LIBBLADERF_API_VERSION >> 24U;
+    constexpr unsigned MINOR = (LIBBLADERF_API_VERSION >> 16U) & 0xffU;
     struct bladerf_version installed{};
     bladerf_version(&installed);
-    if (installed.major != kMajor || (installed.minor >= 6) != (kMinor >= 6)) {
+    if (installed.major != MAJOR || (installed.minor >= 6) != (MINOR >= 6)) {
         throw RadioError(
-            std::format("built for libbladeRF {}.{} but {}.{} is installed, please rebuild", kMajor,
-                        kMinor, installed.major, installed.minor));
+            std::format("built for libbladeRF {}.{} but {}.{} is installed, please rebuild", MAJOR,
+                        MINOR, installed.major, installed.minor));
     }
 }
 
@@ -68,7 +68,7 @@ using RangeGetter = int (*)(bladerf*, bladerf_channel, const bladerf_range**);
 
 Span range(bladerf* device, RangeGetter get, std::string_view operation) {
     const bladerf_range* range = nullptr;
-    check(get(device, kRx, &range), operation);
+    check(get(device, RX, &range), operation);
     const double scale = range->scale;
     return {static_cast<double>(range->min) * scale, static_cast<double>(range->max) * scale};
 }
@@ -80,7 +80,7 @@ Capabilities read_capabilities(bladerf* device, const bladerf_devinfo& info) {
     const auto native_rate = static_cast<std::uint32_t>(rates.stop);
     const auto bus_limit = [&](SampleFormat format) {
         return is_super_speed(device) ? std::numeric_limits<std::uint32_t>::max()
-                                      : kHighSpeedBytesPerSecond /
+                                      : HIGH_SPEED_BYTES_PER_SECOND /
                                             static_cast<std::uint32_t>(bytes_per_sample(format));
     };
 
@@ -93,25 +93,25 @@ Capabilities read_capabilities(bladerf* device, const bladerf_devinfo& info) {
         .bandwidth = filters.stop,
         .min_sample_rate = static_cast<std::uint32_t>(std::ceil(rates.start)),
         .native_sample_rate = native_rate,
-        .wide_sample_rate = std::min(native_rate, bus_limit(SampleFormat::kSc16Q11)),
+        .wide_sample_rate = std::min(native_rate, bus_limit(SampleFormat::sc16_q11)),
         .narrow_sample_rate = std::nullopt,
         .max_hops = std::nullopt,
     };
     if (is_micro(device)) {
         capabilities.narrow_sample_rate =
-            std::min(kOversampledRate, bus_limit(SampleFormat::kSc8Q7));
-        capabilities.max_hops = kQuickTuneSlots;
+            std::min(OVERSAMPLED_RATE, bus_limit(SampleFormat::sc8_q7));
+        capabilities.max_hops = QUICK_TUNE_SLOTS;
     }
     return capabilities;
 }
 
-/// Whether the difference between two configurations matters to the board.
+// Whether the difference between two configurations matters to the board.
 bool same_signal(const RxConfig& a, const RxConfig& b) {
     return std::tie(a.format, a.sample_rate, a.bandwidth) ==
            std::tie(b.format, b.sample_rate, b.bandwidth);
 }
 
-}  // namespace
+} // namespace
 
 BladeRf::BladeRf(const std::string& serial) {
     require_matching_library();
@@ -120,11 +120,10 @@ BladeRf::BladeRf(const std::string& serial) {
     capabilities_ = read_capabilities(device_.get(), info_);
 }
 
-/// Opens the board, or returns it to a pristine state.
-///
-/// Neither the registers changed by oversampling nor the stored quick tunes can be
-/// undone otherwise, and libbladeRF warns that regular tuning may misbehave after
-/// quick tunes were used.
+// Opens the board, or returns it to a pristine state.
+//
+// Neither the registers changed by oversampling nor the stored quick tunes can be undone otherwise,
+// and libbladeRF warns that regular tuning may misbehave after quick tunes were used.
 void BladeRf::open() {
     config_.reset();
     tunes_.clear();
@@ -180,11 +179,11 @@ void BladeRf::apply(const RxConfig& config) {
               "enable oversampling");
     }
     bladerf_sample_rate rate = 0;
-    check(bladerf_set_sample_rate(device_.get(), kRx, config.sample_rate, &rate),
+    check(bladerf_set_sample_rate(device_.get(), RX, config.sample_rate, &rate),
           "set the sample rate");
     if (config.bandwidth) {
         bladerf_bandwidth bandwidth = 0;
-        check(bladerf_set_bandwidth(device_.get(), kRx, *config.bandwidth, &bandwidth),
+        check(bladerf_set_bandwidth(device_.get(), RX, *config.bandwidth, &bandwidth),
               "set the bandwidth");
     }
 }
@@ -192,25 +191,25 @@ void BladeRf::apply(const RxConfig& config) {
 bladerf_quick_tune BladeRf::save_quick_tune(std::uint64_t hz) {
     tune(hz);
     bladerf_quick_tune quick_tune{};
-    check(bladerf_get_quick_tune(device_.get(), kRx, &quick_tune), "save a quick tune");
+    check(bladerf_get_quick_tune(device_.get(), RX, &quick_tune), "save a quick tune");
     return quick_tune;
 }
 
 void BladeRf::set_gain(Gain gain) {
     const auto mode = gain ? BLADERF_GAIN_MGC : BLADERF_GAIN_DEFAULT;
-    check(bladerf_set_gain_mode(device_.get(), kRx, mode), "set the gain mode");
+    check(bladerf_set_gain_mode(device_.get(), RX, mode), "set the gain mode");
     if (gain) {
-        check(bladerf_set_gain(device_.get(), kRx, *gain), "set the gain");
+        check(bladerf_set_gain(device_.get(), RX, *gain), "set the gain");
     }
 }
 
 void BladeRf::tune(std::uint64_t hz) {
-    check(bladerf_set_frequency(device_.get(), kRx, hz), "tune");
+    check(bladerf_set_frequency(device_.get(), RX, hz), "tune");
 }
 
 bool BladeRf::schedule_hop(std::size_t hop, std::uint64_t timestamp) {
     auto& [frequency, tune] = hops_[hop];
-    const int status = bladerf_schedule_retune(device_.get(), kRx, timestamp, frequency, &tune);
+    const int status = bladerf_schedule_retune(device_.get(), RX, timestamp, frequency, &tune);
     if (status == BLADERF_ERR_QUEUE_FULL) {
         return false;
     }
@@ -225,7 +224,7 @@ std::uint64_t BladeRf::timestamp() {
 }
 
 Stream BladeRf::start() {
-    const bool wide = config_->format == SampleFormat::kSc16Q11;
+    const bool wide = config_->format == SampleFormat::sc16_q11;
     const std::size_t samples = config_->samples_per_block();
     const std::size_t held = config_->held_samples / samples + 1;
     stream_ = std::make_unique<RxStream>(
@@ -233,8 +232,8 @@ Stream BladeRf::start() {
                      .format = wide ? BLADERF_FORMAT_SC16_Q11_META : BLADERF_FORMAT_SC8_Q7_META,
                      .samples_per_buffer = samples,
                      .bytes_per_buffer = samples * bytes_per_sample(config_->format),
-                     .buffers = kTransfers + kSpareBuffers + held,
-                     .transfers = kTransfers,
+                     .buffers = TRANSFERS + SPARE_BUFFERS + held,
+                     .transfers = TRANSFERS,
                  });
     return {{config_->format, message_bytes()}, stream_->blocks()};
 }
@@ -246,7 +245,7 @@ void BladeRf::stop() {
     const auto stream = std::move(stream_);
     stream->stop();
     if (!hops_.empty()) {
-        check(bladerf_cancel_scheduled_retunes(device_.get(), kRx), "cancel retunes");
+        check(bladerf_cancel_scheduled_retunes(device_.get(), RX), "cancel retunes");
     }
 }
 
@@ -254,4 +253,4 @@ std::size_t BladeRf::message_bytes() const {
     return is_super_speed(device_.get()) ? 2048 : 1024;
 }
 
-}  // namespace specan
+} // namespace specan

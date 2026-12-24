@@ -17,12 +17,12 @@ void Publisher::publish(const std::function<void(Spectrum&)>& write) {
 }
 
 void Meter::count_work(Clock::time_point started) {
-    constexpr std::chrono::milliseconds kPeriod(500);
+    constexpr std::chrono::milliseconds PERIOD(500);
     using Seconds = std::chrono::duration<double>;
 
     const auto now = Clock::now();
     busy_ += now - started;
-    if (now - since_ < kPeriod) {
+    if (now - since_ < PERIOD) {
         return;
     }
     const double elapsed = Seconds(now - since_).count();
@@ -39,4 +39,4 @@ void Meter::count_work(Clock::time_point started) {
     spectra_ = expected_ = lost_ = 0;
 }
 
-}  // namespace specan
+} // namespace specan

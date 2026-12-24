@@ -6,7 +6,7 @@
 #include "dsp/density.hpp"
 
 // Sanitizers cannot run the resolvers that select a clone.
-#if defined(__x86_64__) && defined(__ELF__) && !defined(__SANITIZE_ADDRESS__) && \
+#if defined(__x86_64__) && defined(__ELF__) && !defined(__SANITIZE_ADDRESS__) &&                   \
     !defined(__SANITIZE_THREAD__)
 #define SPECAN_MULTIVERSION __attribute__((target_clones("default", "arch=x86-64-v3")))
 #else
@@ -17,8 +17,8 @@ namespace specan::kernels {
 
 namespace {
 
-// Spans may overlap as far as the compiler knows. It only believes otherwise when
-// restricted pointers are parameters, hence the separate function.
+// Spans may overlap as far as the compiler knows. It only believes otherwise when restricted
+// pointers are parameters, hence the separate function.
 template <typename T>
 [[gnu::always_inline]] inline void multiply(const Iq<T>* __restrict samples,
                                             const float* __restrict window, float* __restrict frame,
@@ -29,7 +29,7 @@ template <typename T>
     }
 }
 
-}  // namespace
+} // namespace
 
 SPECAN_MULTIVERSION
 void apply_window(std::span<const Iq<std::int8_t>> samples, std::span<const float> window,
@@ -101,4 +101,4 @@ void average_power(std::span<const float> levels, float weight, std::span<float>
     }
 }
 
-}  // namespace specan::kernels
+} // namespace specan::kernels

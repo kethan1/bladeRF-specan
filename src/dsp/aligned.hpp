@@ -6,25 +6,24 @@
 
 namespace specan {
 
-/// Allocates memory suitably aligned for any vector instruction.
-template <typename T>
-struct AlignedAllocator {
+// Allocates memory suitably aligned for any vector instruction.
+template <typename T> struct AlignedAllocator {
     using value_type = T;
-    static constexpr std::align_val_t kAlignment{64};
+    static constexpr std::align_val_t ALIGNMENT{64};
 
     AlignedAllocator() = default;
-    template <typename U>
-    AlignedAllocator(const AlignedAllocator<U>&) noexcept {}
+    template <typename U> AlignedAllocator(const AlignedAllocator<U>&) noexcept {}
 
     T* allocate(std::size_t count) {
-        return static_cast<T*>(::operator new(count * sizeof(T), kAlignment));
+        return static_cast<T*>(::operator new(count * sizeof(T), ALIGNMENT));
     }
-    void deallocate(T* data, std::size_t) noexcept { ::operator delete(data, kAlignment); }
+    void deallocate(T* data, std::size_t) noexcept {
+        ::operator delete(data, ALIGNMENT);
+    }
 
     bool operator==(const AlignedAllocator&) const = default;
 };
 
-template <typename T>
-using AlignedVector = std::vector<T, AlignedAllocator<T>>;
+template <typename T> using AlignedVector = std::vector<T, AlignedAllocator<T>>;
 
-}  // namespace specan
+} // namespace specan

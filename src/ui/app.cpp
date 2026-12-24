@@ -13,23 +13,23 @@
 namespace specan {
 namespace {
 
-constexpr float kPanelWidth = 290.0F;
-constexpr float kStatusHeight = 28.0F;
-/// Room for the level labels to the left of both plots.
-constexpr float kGutter = 48.0F;
-/// Height of the frequency labels between the plots.
-constexpr float kAxisHeight = 24.0F;
-constexpr float kMargin = 10.0F;
-/// Movement that turns a click into a drag.
-constexpr float kDragThreshold = 3.0F;
-/// Distance within which a click finds a signal.
-constexpr float kSnapDistance = 6.0F;
+constexpr float PANEL_WIDTH = 290.0F;
+constexpr float STATUS_HEIGHT = 28.0F;
+// Room for the level labels to the left of both plots.
+constexpr float GUTTER = 48.0F;
+// Height of the frequency labels between the plots.
+constexpr float AXIS_HEIGHT = 24.0F;
+constexpr float MARGIN = 10.0F;
+// Movement that turns a click into a drag.
+constexpr float DRAG_THRESHOLD = 3.0F;
+// Distance within which a click finds a signal.
+constexpr float SNAP_DISTANCE = 6.0F;
 
-constexpr ImGuiWindowFlags kFixedWindow = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+constexpr ImGuiWindowFlags FIXED_WINDOW = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                                           ImGuiWindowFlags_NoSavedSettings |
                                           ImGuiWindowFlags_NoBringToFrontOnFocus;
 
-/// Frequencies the radio can be tuned to, assuming a common one until known.
+// Frequencies the radio can be tuned to, assuming a common one until known.
 Span tunable(const Status& status) {
     return status.radio ? status.radio->frequency : Span{70e6, 6e9};
 }
@@ -43,17 +43,17 @@ void status_text(ImU32 color, const std::string& text) {
 
 std::pair<ImU32, std::string> describe(const Status& status, bool paused) {
     if (const auto* failed = std::get_if<Status::Failed>(&status.state)) {
-        return {theme::kCritical, failed->reason};
+        return {theme::CRITICAL, failed->reason};
     }
     if (const auto* preparing = std::get_if<Status::Preparing>(&status.state)) {
-        return {theme::kWarning,
+        return {theme::WARNING,
                 std::format("Calibrating hop {} of {}", preparing->done, preparing->total)};
     }
     if (std::holds_alternative<Status::Connecting>(status.state)) {
-        return {theme::kWarning, "Connecting"};
+        return {theme::WARNING, "Connecting"};
     }
-    return paused ? std::pair{theme::kWarning, std::string("Paused, space to resume")}
-                  : std::pair{theme::kGood, std::string("Running")};
+    return paused ? std::pair{theme::WARNING, std::string("Paused, space to resume")}
+                  : std::pair{theme::GOOD, std::string("Running")};
 }
 
 std::string describe(const Plan& plan) {
@@ -67,11 +67,10 @@ std::string describe(const Plan& plan) {
     return std::format("Real time at {}", rate);
 }
 
-}  // namespace
+} // namespace
 
 App::App(const Settings& settings, Engine::Connect connect, Notify notify)
-    : settings_(settings),
-      applied_(settings),
+    : settings_(settings), applied_(settings),
       engine_(settings, std::move(connect), std::move(notify)) {}
 
 void App::draw(float scale) {
@@ -84,16 +83,16 @@ void App::draw(float scale) {
     }
 
     const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const float panel = kPanelWidth * scale;
-    const float bar = kStatusHeight * scale;
+    const float panel = PANEL_WIDTH * scale;
+    const float bar = STATUS_HEIGHT * scale;
     ImGui::SetNextWindowPos({0.0F, 0.0F});
     ImGui::SetNextWindowSize(size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0F, 0.0F});
-    ImGui::Begin("main", nullptr, kFixedWindow);
+    ImGui::Begin("main", nullptr, FIXED_WINDOW);
     ImGui::PopStyleVar();
 
-    const Rect plots{{kGutter * scale, kMargin * scale},
-                     {size.x - panel - kMargin * scale, size.y - bar - kMargin * scale}};
+    const Rect plots{{GUTTER * scale, MARGIN * scale},
+                     {size.x - panel - MARGIN * scale, size.y - bar - MARGIN * scale}};
     if (plots.width() > 1.0F && plots.height() > 1.0F) {
         draw_plots(plots, scale);
     }
@@ -170,7 +169,7 @@ void App::clear() {
 }
 
 void App::draw_plots(const Rect& area, float scale) {
-    const float axis = kAxisHeight * scale;
+    const float axis = AXIS_HEIGHT * scale;
     const float height = area.height() - axis;
     const float middle = std::round(area.min.y + height * split_);
     const Rect spectrum_area{area.min, {area.max.x, middle}};
@@ -219,22 +218,22 @@ std::optional<float> App::navigate(const char* id, const Rect& area) {
     if (ImGui::IsItemActivated()) {
         dragged_ = span;
     }
-    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, kDragThreshold)) {
+    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, DRAG_THRESHOLD)) {
         const float distance = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0F).x;
         const double shift = -static_cast<double>(distance) * scale.per_pixel();
         settings_.span = Span{dragged_.start + shift, dragged_.stop + shift}.fit(bounds_);
     } else if (const float wheel = ImGui::GetIO().MouseWheel; hovered && wheel != 0.0F) {
-        constexpr double kZoomPerStep = 1.25;
+        constexpr double ZOOM_PER_STEP = 1.25;
         const double width =
-            std::clamp(span.width() * std::pow(kZoomPerStep, -wheel), kMinSpan, bounds_.width());
+            std::clamp(span.width() * std::pow(ZOOM_PER_STEP, -wheel), MIN_SPAN, bounds_.width());
         const double anchor = scale.value(pointer);
         const double start = anchor - (anchor - span.start) * width / span.width();
         settings_.span = Span{start, start + width}.fit(bounds_);
     }
 
     const float moved = std::sqrt(ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left]);
-    if (ImGui::IsItemDeactivated() && moved < kDragThreshold) {
-        const double reach = static_cast<double>(kSnapDistance) * scale.per_pixel();
+    if (ImGui::IsItemDeactivated() && moved < DRAG_THRESHOLD) {
+        const double reach = static_cast<double>(SNAP_DISTANCE) * scale.per_pixel();
         const double clicked = scale.value(pointer);
         markers_.place(clicked);
         markers_.place_on_peak(traces_, clicked - reach, clicked + reach);
@@ -254,19 +253,19 @@ void App::draw_status_bar(const Status& status) const {
         return;
     }
 
-    status_text(theme::kMuted, status.radio->model);
+    status_text(theme::MUTED, status.radio->model);
     ImGui::SetItemTooltip("%s", status.radio->serial.c_str());
-    status_text(theme::kLabel, describe(*status.plan));
+    status_text(theme::LABEL, describe(*status.plan));
     const double resolution = resolution_bandwidth(*status.plan, settings_.window);
-    status_text(theme::kLabel, "RBW " + units::format_bandwidth(resolution));
+    status_text(theme::LABEL, "RBW " + units::format_bandwidth(resolution));
     if (!status.performance) {
         return;
     }
     const auto& [coverage, load, spectra_per_second] = *status.performance;
-    status_text(theme::kLabel, std::format("{:.0f} spectra/s", spectra_per_second));
-    status_text(coverage > 0.9995 ? theme::kMuted : theme::kWarning,
+    status_text(theme::LABEL, std::format("{:.0f} spectra/s", spectra_per_second));
+    status_text(coverage > 0.9995 ? theme::MUTED : theme::WARNING,
                 std::format("{:.1f}% of signal seen", coverage * 100.0));
-    status_text(theme::kMuted, std::format("{:.0f}% load", load * 100.0));
+    status_text(theme::MUTED, std::format("{:.0f}% load", load * 100.0));
 }
 
-}  // namespace specan
+} // namespace specan
