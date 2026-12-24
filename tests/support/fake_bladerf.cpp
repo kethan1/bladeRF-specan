@@ -141,9 +141,11 @@ class Reception {
     double oscillator_at(std::uint64_t ticks) {
         const std::lock_guard lock(device_.mutex);
         while (!device_.retunes.empty() && device_.retunes.front().ticks <= ticks) {
-            device_.oscillator = device_.retunes.front().frequency;
+            // The board retunes on time even if the samples from then were dropped.
+            const auto [tuned_at, frequency] = device_.retunes.front();
+            device_.oscillator = frequency;
             settled_from_ =
-                ticks + static_cast<std::uint64_t>(SETTLE_SECONDS * device_.tick_rate());
+                tuned_at + static_cast<std::uint64_t>(SETTLE_SECONDS * device_.tick_rate());
             device_.retunes.pop_front();
         }
         return static_cast<double>(device_.oscillator);

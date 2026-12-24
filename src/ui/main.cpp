@@ -6,8 +6,8 @@
 int main(int argc, char* argv[]) {
     using namespace specan;
 
-    const QCommandLineOption serial("serial", "Use the bladeRF whose serial number starts so.",
-                                    "digits");
+    const QCommandLineOption serial(
+        "serial", "Use the bladeRF whose serial number starts with these digits.", "digits");
     const auto make_receiver = [&serial](SpectrumConsumer& consumer, const QSettings& store,
                                          const QCommandLineParser& arguments) {
         const bool simulate = arguments.isSet(ui::SIMULATE_OPTION);

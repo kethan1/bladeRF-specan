@@ -185,7 +185,7 @@ SweepPlan make_common_plan(const SweepConfig& config, const RadioLimits& radio,
                            double dwell_seconds) {
     SweepPlan plan{};
     plan.fft_size = fft_size;
-    plan.bin_width_hz = double{static_cast<double>(sample_rate)} / fft_size;
+    plan.bin_width_hz = static_cast<double>(sample_rate) / fft_size;
     plan.carrier_half_width = static_cast<std::uint32_t>(main_lobe_half_width(config.window));
     plan.clock_hz = CLOCK_HZ;
     plan.window = config.window;

@@ -6,9 +6,11 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "engine/engine.hpp"
 #include "support/fake_bladerf.hpp"
@@ -18,6 +20,8 @@ using namespace specan;
 using namespace std::chrono_literals;
 
 namespace {
+
+const std::vector<std::string> NOTHING;
 
 constexpr std::uint64_t KHZ = 1'000;
 constexpr std::uint64_t MHZ = 1'000'000;
@@ -39,20 +43,34 @@ bool shows_tone(const test::Sweep& sweep) {
            std::abs(sweep.levels_db[bin] - fake_bladerf::TONE_LEVEL) < 2.0;
 }
 
-// Counts sweeps that do not show the tone where it belongs, leaving out the first one, in which the
-// oscillator may be right on top of it.
-int mislabeled_sweeps(Engine& engine, test::SweepCollector& collector, const SweepConfig& config) {
+// Describes signals where there are none in the first sweeps, and waits until one shows the tone.
+// On a busy machine it can be missing for a while, since samples get lost.
+std::vector<std::string> wrong_signals(Engine& engine, test::SweepCollector& collector,
+                                       const SweepConfig& config) {
+    constexpr double LOUD_DB = fake_bladerf::TONE_LEVEL - 40.0;
     engine.configure(config);
-    int mislabeled = 0;
+    // The plan is replaced once the radio turns out to be another one than expected.
+    const auto is_current = [&](const test::Sweep& sweep) {
+        return sweep.layout == engine.plan() && sweep.is_complete();
+    };
+
+    std::vector<std::string> wrong;
     for (int n = 0; n < 10; ++n) {
-        // The plan is replaced once the radio turns out to be another one than expected.
-        const auto sweep = collector.next([&](const test::Sweep& candidate) {
-            return candidate.layout == engine.plan() && candidate.is_complete();
-        });
+        const auto sweep = collector.next(is_current);
         REQUIRE(sweep.has_value());
-        mislabeled += n == 0 || shows_tone(*sweep) ? 0 : 1;
+        const std::size_t bin = sweep->strongest_bin();
+        const double distance_hz = std::abs(sweep->frequency(bin) - fake_bladerf::TONE);
+        if (sweep->levels_db[bin] > LOUD_DB && distance_hz > 5 * sweep->layout->bin_width_hz) {
+            wrong.push_back(std::format("{:.1f} dB at {:.3f} MHz in sweep {}",
+                                        sweep->levels_db[bin], sweep->frequency(bin) / 1e6, n));
+        }
     }
-    return mislabeled;
+    const auto right = collector.next(
+        [&](const test::Sweep& sweep) { return is_current(sweep) && shows_tone(sweep); });
+    if (!right) {
+        wrong.emplace_back("no tone");
+    }
+    return wrong;
 }
 
 std::string failure(const std::function<void()>& action) {
@@ -80,10 +98,10 @@ TEST_CASE("every board is driven by the rules", "[bladerf]") {
               FrequencyRange{850 * MHZ, 1400 * MHZ},
               FrequencyRange{999'800 * KHZ, 1'000'800 * KHZ}}) {
             CAPTURE(range.start_hz);
-            CHECK(mislabeled_sweeps(engine, collector, sweep_of(range)) == 0);
+            CHECK(wrong_signals(engine, collector, sweep_of(range)) == NOTHING);
         }
     }
-    CHECK(fake_bladerf::violations() == std::vector<std::string>{});
+    CHECK(fake_bladerf::violations() == NOTHING);
     CHECK(fake_bladerf::times_opened() == 2);
 }
 
@@ -98,10 +116,10 @@ TEST_CASE("oversampling is entered and left cleanly", "[bladerf]") {
              {sweep_of(narrow), sweep_of({965 * MHZ, 1055 * MHZ}, SampleFormat::sc8_q7),
               sweep_of({700 * MHZ, 1400 * MHZ}, SampleFormat::sc8_q7), sweep_of(narrow)}) {
             CAPTURE(config.ranges[0].start_hz);
-            CHECK(mislabeled_sweeps(engine, collector, config) == 0);
+            CHECK(wrong_signals(engine, collector, config) == NOTHING);
         }
     }
-    CHECK(fake_bladerf::violations() == std::vector<std::string>{});
+    CHECK(fake_bladerf::violations() == NOTHING);
 }
 
 TEST_CASE("a full sweep fits into the quick tune slots", "[bladerf]") {
@@ -111,9 +129,9 @@ TEST_CASE("a full sweep fits into the quick tune slots", "[bladerf]") {
         Engine engine(connect, collector);
         engine.configure(sweep_of({1 * MHZ, 7000 * MHZ}));
         engine.start();
-        CHECK(mislabeled_sweeps(engine, collector, sweep_of({1 * MHZ, 7000 * MHZ})) == 0);
+        CHECK(wrong_signals(engine, collector, sweep_of({1 * MHZ, 7000 * MHZ})) == NOTHING);
     }
-    CHECK(fake_bladerf::violations() == std::vector<std::string>{});
+    CHECK(fake_bladerf::violations() == NOTHING);
     CHECK(fake_bladerf::times_opened() == 1);
 }
 
@@ -155,5 +173,5 @@ TEST_CASE("blocks outlive their stream and radio", "[bladerf]") {
     CHECK(read_timestamp(block.bytes()) == 0);
     CHECK(SampleClock::calibrate({SampleFormat::sc16_q11, 2048}, block.bytes()));
     block = {};
-    CHECK(fake_bladerf::violations() == std::vector<std::string>{});
+    CHECK(fake_bladerf::violations() == NOTHING);
 }
