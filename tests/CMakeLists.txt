@@ -11,3 +11,9 @@ target_link_libraries(dsp_test PRIVATE specan_dsp)
 
 specan_test(radio_test radio_test.cpp)
 target_link_libraries(radio_test PRIVATE specan_radio)
+
+specan_test(engine_test engine_test.cpp)
+target_link_libraries(engine_test PRIVATE specan_engine)
+
+specan_test(measurement_test measurement_test.cpp)
+target_link_libraries(measurement_test PRIVATE specan_engine)

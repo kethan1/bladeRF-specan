@@ -26,6 +26,7 @@ target_compile_options(specan_options INTERFACE -Wall -Wextra -Wpedantic -Wshado
 
 add_subdirectory(src/dsp)
 add_subdirectory(src/radio)
+add_subdirectory(src/engine)
 
 include(CTest)
 if(BUILD_TESTING)
