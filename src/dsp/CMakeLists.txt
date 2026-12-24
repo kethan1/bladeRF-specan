@@ -2,6 +2,7 @@ add_library(specan_dsp STATIC
     decibel.cpp
     density.cpp
     detector.cpp
+    fft.cpp
     kernels.cpp
     spectrum_estimator.cpp
     window.cpp

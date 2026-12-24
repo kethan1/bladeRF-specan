@@ -1,12 +1,12 @@
 #pragma once
 
-#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 
 #include "dsp/aligned.hpp"
+#include "dsp/fft.hpp"
 #include "dsp/iq.hpp"
 #include "dsp/window.hpp"
 
@@ -32,12 +32,10 @@ public:
     std::span<const float> estimate();
 
 private:
-    class Transform;
-
-    std::shared_ptr<const Transform> transform_;
+    std::shared_ptr<const Fft> fft_;
     std::shared_ptr<const AlignedVector<float>> window_;
-    AlignedVector<std::complex<float>> frame_;
-    AlignedVector<std::complex<float>> spectrum_;
+    ComplexVector frame_;
+    ComplexVector spectrum_;
     AlignedVector<float> power_;
 };
 
