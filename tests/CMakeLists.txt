@@ -17,3 +17,7 @@ target_link_libraries(engine_test PRIVATE specan_engine)
 
 specan_test(measurement_test measurement_test.cpp)
 target_link_libraries(measurement_test PRIVATE specan_engine)
+
+# The fake's definitions take precedence over those of the real library.
+specan_test(bladerf_test bladerf_test.cpp fake_bladerf.cpp)
+target_link_libraries(bladerf_test PRIVATE specan_engine)

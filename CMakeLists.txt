@@ -19,6 +19,7 @@ endif()
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FFTW REQUIRED IMPORTED_TARGET fftw3f)
+pkg_check_modules(BLADERF REQUIRED IMPORTED_TARGET libbladeRF>=2.5)
 
 add_library(specan_options INTERFACE)
 target_include_directories(specan_options INTERFACE src)
