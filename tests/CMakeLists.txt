@@ -1,0 +1,10 @@
+find_package(doctest REQUIRED)
+
+function(specan_test name)
+    add_executable(${name} main.cpp ${ARGN})
+    target_link_libraries(${name} PRIVATE doctest::doctest)
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+specan_test(dsp_test dsp_test.cpp)
+target_link_libraries(dsp_test PRIVATE specan_dsp)

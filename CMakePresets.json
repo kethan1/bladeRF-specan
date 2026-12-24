@@ -1,0 +1,38 @@
+{
+    "version": 6,
+    "configurePresets": [
+        {
+            "name": "release",
+            "generator": "Ninja",
+            "binaryDir": "build/${presetName}",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+        },
+        {
+            "name": "asan",
+            "inherits": "release",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "SPECAN_SANITIZE": "address,undefined"
+            }
+        },
+        {
+            "name": "tsan",
+            "inherits": "asan",
+            "cacheVariables": { "SPECAN_SANITIZE": "thread" }
+        }
+    ],
+    "buildPresets": [
+        { "name": "release", "configurePreset": "release" },
+        { "name": "asan", "configurePreset": "asan" },
+        { "name": "tsan", "configurePreset": "tsan" }
+    ],
+    "testPresets": [
+        {
+            "name": "release",
+            "configurePreset": "release",
+            "output": { "outputOnFailure": true }
+        },
+        { "name": "asan", "inherits": "release", "configurePreset": "asan" },
+        { "name": "tsan", "inherits": "release", "configurePreset": "tsan" }
+    ]
+}

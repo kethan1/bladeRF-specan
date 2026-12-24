@@ -1,0 +1,4 @@
+[tools]
+"pipx:clang-format" = "latest"
+"pipx:cmake" = "latest"
+"pipx:ninja" = "latest"
