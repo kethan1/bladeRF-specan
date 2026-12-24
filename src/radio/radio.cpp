@@ -5,12 +5,12 @@
 
 namespace specan {
 
-std::uint32_t Capabilities::max_sample_rate(SampleFormat format) const {
+std::uint32_t RadioLimits::max_sample_rate(SampleFormat format) const {
     return format == SampleFormat::sc8_q7 ? narrow_sample_rate.value_or(wide_sample_rate)
                                           : wide_sample_rate;
 }
 
-double Capabilities::usable_bandwidth(std::uint32_t sample_rate) const {
+double RadioLimits::usable_bandwidth(std::uint32_t sample_rate) const {
     const double rate = sample_rate;
     return sample_rate > native_sample_rate ? 0.8 * rate : std::min(0.9 * rate, bandwidth);
 }

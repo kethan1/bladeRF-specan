@@ -1,178 +1,78 @@
 #include "engine/realtime_processor.hpp"
 
 #include <algorithm>
-#include <limits>
-#include <utility>
-
-#include "dsp/decibel.hpp"
 
 namespace specan {
 namespace {
 
-constexpr std::chrono::seconds STALL_TIMEOUT(1);
+// Enough signal that handing it to another thread costs little in comparison.
+constexpr double STRETCH_SECONDS = 250e-6;
 
-std::shared_ptr<const SpectrumEstimator> make_estimator(const RealtimePlan& plan,
-                                                        const Settings& settings) {
-    return std::make_shared<const SpectrumEstimator>(plan.fft_size, settings.window,
-                                                     full_scale(plan.rx.format));
-}
-
-FrameTeam make_team(TaskPool& pool, const RealtimeProcessor::Config& config) {
-    return {pool, *config.estimator, config.settings.density};
-}
-
-// Reduces a spectrum to its visible part and converts it to decibels.
-void finish(std::vector<float>& power, const RealtimeProcessor::Config& config) {
-    const RealtimePlan& plan = config.plan;
-    if (config.settings.hide_dc) {
-        bridge(power, plan.fft_size / 2, main_lobe_half_width(config.settings.window));
-    }
-    const auto visible = power.begin() + static_cast<std::ptrdiff_t>(plan.first_visible);
-    std::copy_n(visible, plan.visible_bins, power.begin());
-    power.resize(plan.visible_bins);
-    to_decibels(power);
-}
+// Slow enough that a signal at the center frequency does not pass for an offset.
+constexpr double OFFSET_SECONDS = 50e-3;
 
 } // namespace
 
-RealtimeProcessor::Config::Config(const RealtimePlan& new_plan, const Settings& new_settings)
-    : plan(new_plan), settings(new_settings), estimator(make_estimator(plan, settings)) {}
-
-RealtimeProcessor::Config::Config(const RealtimePlan& new_plan, const Settings& new_settings,
-                                  const Config& previous)
-    : plan(new_plan), settings(new_settings) {
-    const bool same = plan.rx.format == previous.plan.rx.format &&
-                      plan.fft_size == previous.plan.fft_size &&
-                      settings.window == previous.settings.window;
-    estimator = same ? previous.estimator : make_estimator(plan, settings);
-}
-
-RealtimeProcessor::RealtimeProcessor(Config config, const Stream& stream, SampleClock clock,
-                                     TaskPool& pool, Publisher& publisher, StatusBoard& board)
-    : config_(std::move(config)), blocks_(stream.blocks), pool_(pool),
-      team_(make_team(pool, config_)), history_(stream.format, clock), publisher_(publisher),
-      meter_(board) {}
-
-void RealtimeProcessor::run(const Block& first, Events& events) {
-    history_.push(first);
-    while (const auto block = blocks_->pop_for(STALL_TIMEOUT)) {
-        const auto started = std::chrono::steady_clock::now();
-        const std::uint64_t end = history_.end();
-        history_.push(*block);
-        meter_.count_signal(history_.end() - end, history_.take_lost());
-
-        // Retuning is announced before it happens, so looking for events after receiving samples
-        // never misses one that affects them.
-        while (auto event = events.try_pop()) {
-            std::visit([this](auto& e) { handle(e); }, *event);
-        }
-        process();
-        meter_.count_work(started);
-    }
-}
-
-void RealtimeProcessor::handle(const Hold& hold) {
-    held_from_ = hold.position;
-    process();
-    publish();
-}
-
-void RealtimeProcessor::handle(Resume& resume) {
-    publish();
-    held_from_.reset();
-    cursor_ = std::max(cursor_, resume.position);
-    if (config_.estimator != resume.config.estimator ||
-        config_.settings.density != resume.config.settings.density) {
-        team_ = make_team(pool_, resume.config);
-    }
-    config_ = std::move(resume.config);
-}
+RealtimeProcessor::RealtimeProcessor(const SweepPlan& plan, Analyzer& analyzer,
+                                     const Stream& stream, SampleClock clock,
+                                     SpectrumConsumer& consumer, StatsBoard& board)
+    : Processor(plan, analyzer, stream, clock, consumer, board),
+      segments_per_result_(std::max<std::uint64_t>(plan.dwell_samples / plan.segment_step(), 1)),
+      segments_per_stretch_(std::clamp<std::uint64_t>(
+          static_cast<std::uint64_t>(STRETCH_SECONDS * plan.rx.sample_rate) / plan.segment_step(),
+          1, segments_per_result_)),
+      offset_weight_(static_cast<float>(
+          std::min(static_cast<double>(segments_per_stretch_ * plan.segment_step()) /
+                       (OFFSET_SECONDS * plan.rx.sample_rate),
+                   1.0))),
+      result_(plan.fft_size, plan.detector) {}
 
 void RealtimeProcessor::process() {
-    // Signal time worth waking other threads for.
-    constexpr std::chrono::milliseconds BATCH(2);
-
-    const std::uint64_t newest = history_.end();
+    stats_.received += history_.take_received();
+    stats_.lost += history_.take_lost();
     for (const History::Run& run : history_.runs()) {
-        // Only the newest run can still grow into a full batch.
-        const bool growing = run.end() == newest && !held_from_;
-        process(run, growing ? frames_in(BATCH) : 1);
+        process(run);
     }
-    history_.discard_before(held_from_ ? newest : cursor_);
+    history_.discard_before(cursor_);
 }
 
-void RealtimeProcessor::process(const History::Run& run, std::uint64_t batch) {
-    const std::uint64_t size = config_.plan.fft_size;
-    const std::uint64_t frames_per_spectrum = frames_in(config_.settings.interval);
-    const std::uint64_t end = std::min(run.end(), held_from_.value_or(run.end()));
+void RealtimeProcessor::process(const History::Run& run) {
+    for (collect(run); !stretches_.empty(); collect(run)) {
+        for (const Estimate& estimate : analyzer_.measure(stretches_, dc_offset_)) {
+            add(estimate);
+        }
+    }
+}
 
-    for (;;) {
-        const std::uint64_t first = std::max(cursor_, run.start());
-        if (first + size > end) {
+void RealtimeProcessor::collect(const History::Run& run) {
+    stretches_.clear();
+    cursor_ = std::max(cursor_, run.start());
+    std::uint64_t in_result = result_.segments();
+    while (stretches_.size() < analyzer_.capacity()) {
+        const std::uint64_t segments =
+            std::min(segments_per_stretch_, segments_per_result_ - in_result);
+        const std::uint64_t end = cursor_ + (segments - 1) * plan_.segment_step() + plan_.fft_size;
+        if (end > run.end()) {
             return;
         }
-        const std::uint64_t available = (end - first - size) / hop() + 1;
-        const std::uint64_t wanted = frames_per_spectrum - frames_;
-        if (available < std::min(wanted, batch)) {
-            return;
-        }
-        const std::uint64_t frames = std::min(available, wanted);
-        team_.measure(run, first, hop(), frames);
-        cursor_ = first + frames * hop();
-        frames_ += frames;
-        if (frames_ == frames_per_spectrum) {
-            publish();
-        }
+        stretches_.push_back({&run, cursor_, segments});
+        cursor_ += segments * plan_.segment_step();
+        in_result = (in_result + segments) % segments_per_result_;
     }
 }
 
-void RealtimeProcessor::publish() {
-    if (frames_ == 0) {
-        return;
+void RealtimeProcessor::add(const Estimate& estimate) {
+    note_level(estimate.level);
+    const std::complex<float> offset = dc_offset_.value_or(estimate.level.mean);
+    dc_offset_ = offset + offset_weight_ * (estimate.level.mean - offset);
+
+    result_.merge(estimate.power);
+    if (result_.segments() == segments_per_result_) {
+        deliver(result_, plan_.tunings.front().slices);
+        end_sweep();
+        result_.reset();
+        ++stats_.results;
     }
-    const RealtimePlan& plan = config_.plan;
-    const double width = bin_width(plan.rx, plan.fft_size);
-    const double lowest =
-        static_cast<double>(plan.center) - static_cast<double>(plan.fft_size / 2) * width;
-
-    publisher_.publish([&](Spectrum& spectrum) {
-        const std::size_t columns = Density::columns_for(plan.fft_size);
-        if (!config_.settings.density) {
-            spectrum.density.reset();
-        } else if (!spectrum.density || spectrum.density->density.columns() != columns) {
-            spectrum.density.emplace(Density(plan.fft_size));
-        }
-        Detector detector(plan.fft_size);
-        team_.take(detector, spectrum.density ? &spectrum.density->density : nullptr);
-
-        spectrum.start = lowest + static_cast<double>(plan.first_visible) * width;
-        spectrum.bin_width = width;
-        spectrum.complete = true;
-        spectrum.mean.resize(plan.fft_size);
-        spectrum.peak.resize(plan.fft_size);
-        detector.read(spectrum.mean, spectrum.peak);
-        finish(spectrum.mean, config_);
-        finish(spectrum.peak, config_);
-
-        if (spectrum.density) {
-            spectrum.density->start = lowest - width / 2.0;
-            spectrum.density->width = plan.rx.sample_rate;
-            spectrum.density->samples_per_column =
-                detector.frames() * static_cast<std::uint32_t>(plan.fft_size / columns);
-        }
-    });
-    meter_.count_spectrum();
-    frames_ = 0;
-}
-
-std::uint64_t RealtimeProcessor::frames_in(std::chrono::duration<double> duration) const {
-    const double samples = duration.count() * config_.plan.rx.sample_rate;
-    return static_cast<std::uint64_t>(std::max(samples / static_cast<double>(hop()), 1.0));
-}
-
-std::uint64_t RealtimeProcessor::hop() const {
-    const auto unshared = static_cast<std::size_t>(100 - percent(config_.settings.overlap));
-    return config_.plan.fft_size * unshared / 100;
 }
 
 } // namespace specan

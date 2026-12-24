@@ -1,64 +1,37 @@
 #pragma once
 
-#include <chrono>
 #include <cstdint>
 #include <deque>
-#include <memory>
 #include <optional>
-#include <span>
 #include <vector>
 
-#include "dsp/detector.hpp"
-#include "dsp/spectrum_estimator.hpp"
-#include "engine/history.hpp"
-#include "engine/hop_scheduler.hpp"
-#include "engine/output.hpp"
-#include "engine/plan.hpp"
-#include "engine/task_pool.hpp"
+#include "engine/processor.hpp"
+#include "engine/tuning_scheduler.hpp"
 
 namespace specan {
 
-// Assembles the measurements of individual hops into sweeps.
-class SweepProcessor {
+// Puts the spectra of individual tunings together to sweeps.
+class SweepProcessor final : public Processor {
   public:
-    SweepProcessor(const SweepPlan& plan, const Settings& settings,
-                   const SpectrumEstimator& estimator, const Stream& stream, SampleClock clock,
-                   TaskPool& pool, Publisher& publisher, StatusBoard& board);
-
-    // Runs until the stream ends or stalls, beginning with a received block.
-    void run(const Block& first, Channel<Dwell>& dwells);
+    SweepProcessor(const SweepPlan& plan, Analyzer& analyzer, const Stream& stream,
+                   SampleClock clock, SpectrumConsumer& consumer, StatsBoard& board,
+                   Channel<Dwell>& dwells);
 
   private:
-    void process();
-    void measure(std::span<const Dwell> dwells);
-    // Adds the measurement of a hop to the sweep.
-    void insert(const SweepPlan::Hop& hop, const Detector& detector);
-    void insert(const SweepPlan::Hop& hop, std::span<float> power, std::span<float> sweep) const;
-    void publish(bool complete);
+    void process() override;
+    // Measures the first dwells that are waiting.
+    void measure(std::size_t count);
+    // Ends the sweep if its last tunings went missing.
+    void follow(std::size_t tuning);
+    void add(std::size_t tuning, const Estimate& estimate);
 
-    const SweepPlan& plan_;
-    // Bins to either side of the oscillator that it obscures, if hidden.
-    std::optional<std::size_t> obscured_;
-    std::shared_ptr<Channel<Block>> blocks_;
-    History history_;
-    TaskPool& pool_;
-    // One per worker.
-    std::vector<SpectrumEstimator> estimators_;
-    // One per dwell that is measured at the same time.
-    std::vector<Detector> detectors_;
-    std::vector<float> hop_mean_;
-    std::vector<float> hop_peak_;
-
+    Channel<Dwell>& dwells_;
     std::deque<Dwell> pending_;
-    // The sweep in progress, holding on to older results until they are updated.
-    std::vector<float> mean_;
-    std::vector<float> peak_;
-    // Hop measured last, unless it completed the sweep.
-    std::optional<std::size_t> last_hop_;
-
-    Publisher& publisher_;
-    std::chrono::steady_clock::time_point published_ = std::chrono::steady_clock::now();
-    Meter meter_;
+    std::vector<Stretch> stretches_;
+    std::vector<std::size_t> measured_tunings_;
+    // What was measured last, unless it completed a sweep.
+    std::optional<std::size_t> last_tuning_;
+    bool has_swept_ = false;
 };
 
 } // namespace specan

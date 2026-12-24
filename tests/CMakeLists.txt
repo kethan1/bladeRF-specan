@@ -1,26 +1,35 @@
-find_package(doctest REQUIRED)
+include(SpecanTests)
 
-function(specan_test name)
-    add_executable(${name} main.cpp ${ARGN})
-    target_link_libraries(${name} PRIVATE doctest::doctest)
-    add_test(NAME ${name} COMMAND ${name})
-endfunction()
+specan_add_tests(radio-tests
+  SOURCES radio/radio_test.cpp
+  LIBRARIES bladerf-radio
+)
 
-specan_test(dsp_test dsp_test.cpp)
-target_link_libraries(dsp_test PRIVATE specan_dsp)
+specan_add_tests(engine-tests
+  SOURCES
+    engine/engine_test.cpp
+    engine/history_test.cpp
+    engine/sweep_plan_test.cpp
+    engine/task_pool_test.cpp
+  LIBRARIES bladerf-engine
+)
+target_include_directories(engine-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
-specan_test(radio_test radio_test.cpp)
-target_link_libraries(radio_test PRIVATE specan_radio)
+# The definitions of the fake take precedence over those of the real library.
+specan_add_tests(driver-tests
+  SOURCES
+    radio/blade_rf_test.cpp
+    support/fake_bladerf.cpp
+  LIBRARIES bladerf-engine
+)
+target_include_directories(driver-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
-specan_test(engine_test engine_test.cpp)
-target_link_libraries(engine_test PRIVATE specan_engine)
-
-specan_test(measurement_test measurement_test.cpp)
-target_link_libraries(measurement_test PRIVATE specan_engine)
-
-# The fake's definitions take precedence over those of the real library.
-specan_test(bladerf_test bladerf_test.cpp fake_bladerf.cpp)
-target_link_libraries(bladerf_test PRIVATE specan_engine)
-
-specan_test(ui_test ui_test.cpp)
-target_link_libraries(ui_test PRIVATE specan_ui)
+if (SPECAN_BUILD_GUI)
+  specan_add_tests(bladerf-ui-tests
+    SOURCES
+      ui/radio_settings_test.cpp
+      ui/receiver_test.cpp
+    LIBRARIES bladerf-ui
+    ENVIRONMENT QT_QPA_PLATFORM=offscreen
+  )
+endif()

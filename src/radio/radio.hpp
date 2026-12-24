@@ -10,8 +10,8 @@
 #include <string>
 
 #include "radio/channel.hpp"
-#include "radio/span.hpp"
 #include "radio/wire.hpp"
+#include "specan/core/spectrum/frequency_range.hpp"
 
 namespace specan {
 
@@ -22,28 +22,34 @@ class RadioError : public std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-struct Capabilities {
+struct RadioInfo {
     std::string model;
     std::string serial;
-    Span frequency;
-    int min_gain = 0;
-    int max_gain = 0;
+};
+
+// What a radio can do. The defaults are those of a bladeRF 2.0 micro on USB 3.
+struct RadioLimits {
+    FrequencyRange frequency{70'000'000, 6'000'000'000};
+    int min_gain = -15;
+    int max_gain = 60;
     // Widest analog filter.
-    double bandwidth = 0.0;
-    std::uint32_t min_sample_rate = 0;
+    double bandwidth = 56e6;
+    std::uint32_t min_sample_rate = 520'834;
     // Highest rate the analog filter still applies to.
-    std::uint32_t native_sample_rate = 0;
+    std::uint32_t native_sample_rate = 61'440'000;
     // Highest rate with 16-bit samples.
-    std::uint32_t wide_sample_rate = 0;
+    std::uint32_t wide_sample_rate = 61'440'000;
     // Highest rate with 8-bit samples, if supported.
-    std::optional<std::uint32_t> narrow_sample_rate;
-    // Hops the radio can store for a sweep.
-    std::optional<std::size_t> max_hops;
+    std::optional<std::uint32_t> narrow_sample_rate = 122'880'000;
+    // Tunings the radio can store for a sweep.
+    std::optional<std::size_t> max_tunings = 256;
 
     [[nodiscard]] std::uint32_t max_sample_rate(SampleFormat format) const;
 
     // Bandwidth that is reasonably flat and free of aliases.
     [[nodiscard]] double usable_bandwidth(std::uint32_t sample_rate) const;
+
+    friend bool operator==(const RadioLimits&, const RadioLimits&) = default;
 };
 
 // Receiver setup that can only change while the stream is stopped.
@@ -95,21 +101,22 @@ class Radio {
 
     virtual ~Radio() = default;
 
-    [[nodiscard]] virtual const Capabilities& capabilities() const = 0;
+    [[nodiscard]] virtual const RadioInfo& info() const = 0;
+    [[nodiscard]] virtual const RadioLimits& limits() const = 0;
 
-    // Prepares for streaming, storing `hops` for `schedule_hop`.
-    virtual void configure(const RxConfig& config, std::span<const std::uint64_t> hops,
+    // Prepares for streaming, storing `tunings` for schedule_tuning().
+    virtual void configure(const RxConfig& config, std::span<const std::uint64_t> tunings,
                            const Progress& progress) = 0;
 
     virtual void set_gain(Gain gain) = 0;
 
     virtual void tune(std::uint64_t hz) = 0;
 
-    // Queues a retune to a stored hop. Returns false when the queue is full.
-    virtual bool schedule_hop(std::size_t hop, std::uint64_t timestamp) = 0;
+    // Queues a change to a stored tuning. Returns false when the queue is full.
+    [[nodiscard]] virtual bool schedule_tuning(std::size_t tuning, std::uint64_t timestamp) = 0;
 
     // Current time of the running stream.
-    virtual std::uint64_t timestamp() = 0;
+    [[nodiscard]] virtual std::uint64_t timestamp() = 0;
 
     virtual Stream start() = 0;
 

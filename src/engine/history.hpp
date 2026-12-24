@@ -1,15 +1,24 @@
 #pragma once
 
+#include <algorithm>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <utility>
 
-#include "dsp/spectrum_estimator.hpp"
 #include "radio/radio.hpp"
 #include "radio/wire.hpp"
+#include "specan/core/dsp/windowed_fft.hpp"
 
 namespace specan {
+
+struct SignalLevel {
+    // The DC offset of the receiver, unless a signal is right at the center frequency.
+    std::complex<float> mean;
+    // The largest |I| or |Q|.
+    int peak = 0;
+};
 
 // Recently received samples, addressed by their position in the signal.
 //
@@ -27,8 +36,11 @@ class History {
             return start_ + messages_.size() * samples_per_message_;
         }
 
-        // Loads the frame beginning at `position`.
-        void load(SpectrumEstimator& estimator, std::uint64_t position) const;
+        // Loads the segment beginning at `position`.
+        void load(WindowedFft& fft, std::uint64_t position) const;
+
+        // Measures the samples from `begin` to before `end`.
+        [[nodiscard]] SignalLevel level(std::uint64_t begin, std::uint64_t end) const;
 
       private:
         friend class History;
@@ -41,8 +53,11 @@ class History {
         Run(const WireFormat& format, std::uint64_t start)
             : format_(format), samples_per_message_(format.samples_per_message()), start_(start) {}
 
-        template <typename T>
-        void load_as(SpectrumEstimator& estimator, std::uint64_t position) const;
+        // Calls `visit` with the samples of each message and their distance from `begin`.
+        template <typename Visitor>
+        void visit(std::uint64_t begin, std::uint64_t end, const Visitor& visit) const;
+        template <typename Sample, typename Visitor>
+        void visit_as(std::uint64_t begin, std::uint64_t end, const Visitor& visit) const;
 
         WireFormat format_;
         std::uint64_t samples_per_message_;
@@ -64,14 +79,17 @@ class History {
         return runs_;
     }
 
-    // The run containing [`begin`, `end`), or null.
+    // The run containing everything from `begin` to before `end`, or null.
     [[nodiscard]] const Run* run_covering(std::uint64_t begin, std::uint64_t end) const;
 
     // Frees blocks that only hold samples before `position`.
     void discard_before(std::uint64_t position);
 
-    // Samples lost since the last call.
-    std::uint64_t take_lost() {
+    // Samples that arrived, and samples that went missing, since the last call.
+    [[nodiscard]] std::uint64_t take_received() {
+        return std::exchange(received_, 0);
+    }
+    [[nodiscard]] std::uint64_t take_lost() {
         return std::exchange(lost_, 0);
     }
 
@@ -79,6 +97,7 @@ class History {
     WireFormat format_;
     SampleClock clock_;
     std::deque<Run> runs_;
+    std::uint64_t received_ = 0;
     std::uint64_t lost_ = 0;
 };
 

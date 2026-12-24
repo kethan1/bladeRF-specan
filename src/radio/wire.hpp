@@ -5,7 +5,7 @@
 #include <optional>
 #include <span>
 
-#include "dsp/iq.hpp"
+#include "specan/core/dsp/iq_sample.hpp"
 
 namespace specan {
 
@@ -17,8 +17,8 @@ constexpr std::size_t bytes_per_sample(SampleFormat format) {
 }
 
 // Largest magnitude of a sample component.
-constexpr float full_scale(SampleFormat format) {
-    return format == SampleFormat::sc16_q11 ? 2048.0F : 128.0F;
+constexpr int full_scale(SampleFormat format) {
+    return format == SampleFormat::sc16_q11 ? 2048 : 128;
 }
 
 // Layout of a block of samples.
@@ -35,8 +35,9 @@ struct WireFormat {
 std::uint64_t read_timestamp(std::span<const std::byte> message);
 void write_timestamp(std::span<std::byte> message, std::uint64_t timestamp);
 
-template <typename T> std::span<const Iq<T>> samples_of(std::span<const std::byte> message);
-template <typename T> std::span<Iq<T>> samples_of(std::span<std::byte> message);
+// `Sample` has to match the format of the message.
+template <typename Sample> std::span<const Sample> samples_of(std::span<const std::byte> message);
+template <typename Sample> std::span<Sample> samples_of(std::span<std::byte> message);
 
 // Converts between the radio's timestamp ticks and sample counts.
 //

@@ -1,72 +1,38 @@
 #pragma once
 
-#include <chrono>
+#include <complex>
 #include <cstdint>
-#include <memory>
 #include <optional>
-#include <variant>
+#include <vector>
 
-#include "engine/frame_team.hpp"
-#include "engine/history.hpp"
-#include "engine/output.hpp"
-#include "engine/plan.hpp"
-#include "engine/settings.hpp"
+#include "engine/processor.hpp"
+#include "specan/core/dsp/segment_power.hpp"
 
 namespace specan {
 
-// Turns every received sample into spectra.
-class RealtimeProcessor {
+// Turns every sample of a single tuning into spectra.
+class RealtimeProcessor final : public Processor {
   public:
-    struct Config {
-        Config(const RealtimePlan& new_plan, const Settings& new_settings);
-        // Shares what the configurations have in common.
-        Config(const RealtimePlan& new_plan, const Settings& new_settings, const Config& previous);
-
-        RealtimePlan plan;
-        Settings settings;
-        std::shared_ptr<const SpectrumEstimator> estimator;
-    };
-
-    // The radio is being retuned from this position on.
-    struct Hold {
-        std::uint64_t position;
-    };
-    // Samples from this position on are valid under a new configuration.
-    struct Resume {
-        std::uint64_t position;
-        Config config;
-    };
-    using Events = Channel<std::variant<Hold, Resume>>;
-
-    RealtimeProcessor(Config config, const Stream& stream, SampleClock clock, TaskPool& pool,
-                      Publisher& publisher, StatusBoard& board);
-
-    // Runs until the stream ends or stalls, beginning with a received block.
-    void run(const Block& first, Events& events);
+    RealtimeProcessor(const SweepPlan& plan, Analyzer& analyzer, const Stream& stream,
+                      SampleClock clock, SpectrumConsumer& consumer, StatsBoard& board);
 
   private:
-    void handle(const Hold& hold);
-    void handle(Resume& resume);
-    void process();
-    void process(const History::Run& run, std::uint64_t batch);
-    void publish();
+    void process() override;
+    void process(const History::Run& run);
+    // Divides what a run has to offer among the threads.
+    void collect(const History::Run& run);
+    void add(const Estimate& estimate);
 
-    // Frames needed to cover a duration, at least one.
-    [[nodiscard]] std::uint64_t frames_in(std::chrono::duration<double> duration) const;
-    [[nodiscard]] std::uint64_t hop() const;
+    std::uint64_t segments_per_result_;
+    std::uint64_t segments_per_stretch_;
+    // How much each stretch changes the DC offset.
+    float offset_weight_;
+    std::optional<std::complex<float>> dc_offset_;
 
-    Config config_;
-    std::shared_ptr<Channel<Block>> blocks_;
-    TaskPool& pool_;
-    FrameTeam team_;
-    History history_;
-    // Position of the next frame.
+    // Position of the next segment.
     std::uint64_t cursor_ = 0;
-    std::optional<std::uint64_t> held_from_;
-    // Frames that went into the current spectrum so far.
-    std::uint64_t frames_ = 0;
-    Publisher& publisher_;
-    Meter meter_;
+    std::vector<Stretch> stretches_;
+    SegmentPower result_;
 };
 
 } // namespace specan

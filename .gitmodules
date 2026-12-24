@@ -1,0 +1,3 @@
+[submodule "specan"]
+	path = extern/specan
+	url = https://github.com/kethan1/specan.git

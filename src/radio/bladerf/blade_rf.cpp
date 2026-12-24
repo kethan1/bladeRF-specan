@@ -31,8 +31,8 @@ void require_matching_library() {
     bladerf_version(&installed);
     if (installed.major != MAJOR || (installed.minor >= 6) != (MINOR >= 6)) {
         throw RadioError(
-            std::format("built for libbladeRF {}.{} but {}.{} is installed, please rebuild", MAJOR,
-                        MINOR, installed.major, installed.minor));
+            std::format("Built for libbladeRF {}.{}, but {}.{} is installed. Please rebuild.",
+                        MAJOR, MINOR, installed.major, installed.minor));
     }
 }
 
@@ -40,7 +40,7 @@ bladerf_devinfo find_device(std::string_view serial) {
     bladerf_devinfo* list = nullptr;
     const int count = bladerf_get_device_list(&list);
     if (count == BLADERF_ERR_NODEV) {
-        throw RadioError("no bladeRF is connected");
+        throw RadioError("No bladeRF is connected.");
     }
     check(count, "list devices");
     const std::unique_ptr<bladerf_devinfo, decltype(&bladerf_free_device_list)> owner(
@@ -51,7 +51,7 @@ bladerf_devinfo find_device(std::string_view serial) {
         return std::string_view(device.serial).starts_with(serial);
     });
     if (match == devices.end()) {
-        throw RadioError(std::format("no bladeRF with serial number {} is connected", serial));
+        throw RadioError(std::format("No bladeRF with serial number {} is connected.", serial));
     }
     return *match;
 }
@@ -66,43 +66,48 @@ bool is_super_speed(bladerf* device) {
 
 using RangeGetter = int (*)(bladerf*, bladerf_channel, const bladerf_range**);
 
-Span range(bladerf* device, RangeGetter get, std::string_view operation) {
+struct Range {
+    double low;
+    double high;
+};
+
+Range read_range(bladerf* device, RangeGetter get, std::string_view operation) {
     const bladerf_range* range = nullptr;
     check(get(device, RX, &range), operation);
     const double scale = range->scale;
     return {static_cast<double>(range->min) * scale, static_cast<double>(range->max) * scale};
 }
 
-Capabilities read_capabilities(bladerf* device, const bladerf_devinfo& info) {
-    const Span gain = range(device, &bladerf_get_gain_range, "read the gain range");
-    const Span rates = range(device, &bladerf_get_sample_rate_range, "read the sample rates");
-    const Span filters = range(device, &bladerf_get_bandwidth_range, "read the bandwidths");
-    const auto native_rate = static_cast<std::uint32_t>(rates.stop);
+RadioLimits read_limits(bladerf* device) {
+    const Range frequencies =
+        read_range(device, &bladerf_get_frequency_range, "read the frequency range");
+    const Range gain = read_range(device, &bladerf_get_gain_range, "read the gain range");
+    const Range rates = read_range(device, &bladerf_get_sample_rate_range, "read the sample rates");
+    const Range filters = read_range(device, &bladerf_get_bandwidth_range, "read the bandwidths");
+    const auto native_rate = static_cast<std::uint32_t>(rates.high);
     const auto bus_limit = [&](SampleFormat format) {
         return is_super_speed(device) ? std::numeric_limits<std::uint32_t>::max()
                                       : HIGH_SPEED_BYTES_PER_SECOND /
                                             static_cast<std::uint32_t>(bytes_per_sample(format));
     };
 
-    Capabilities capabilities{
-        .model = is_micro(device) ? "bladeRF 2.0 micro" : "bladeRF",
-        .serial = info.serial,
-        .frequency = range(device, &bladerf_get_frequency_range, "read the frequency range"),
-        .min_gain = static_cast<int>(gain.start),
-        .max_gain = static_cast<int>(gain.stop),
-        .bandwidth = filters.stop,
-        .min_sample_rate = static_cast<std::uint32_t>(std::ceil(rates.start)),
+    RadioLimits limits{
+        .frequency = {static_cast<std::uint64_t>(frequencies.low),
+                      static_cast<std::uint64_t>(frequencies.high)},
+        .min_gain = static_cast<int>(gain.low),
+        .max_gain = static_cast<int>(gain.high),
+        .bandwidth = filters.high,
+        .min_sample_rate = static_cast<std::uint32_t>(std::ceil(rates.low)),
         .native_sample_rate = native_rate,
         .wide_sample_rate = std::min(native_rate, bus_limit(SampleFormat::sc16_q11)),
         .narrow_sample_rate = std::nullopt,
-        .max_hops = std::nullopt,
+        .max_tunings = std::nullopt,
     };
     if (is_micro(device)) {
-        capabilities.narrow_sample_rate =
-            std::min(OVERSAMPLED_RATE, bus_limit(SampleFormat::sc8_q7));
-        capabilities.max_hops = QUICK_TUNE_SLOTS;
+        limits.narrow_sample_rate = std::min(OVERSAMPLED_RATE, bus_limit(SampleFormat::sc8_q7));
+        limits.max_tunings = QUICK_TUNE_SLOTS;
     }
-    return capabilities;
+    return limits;
 }
 
 // Whether the difference between two configurations matters to the board.
@@ -115,9 +120,11 @@ bool same_signal(const RxConfig& a, const RxConfig& b) {
 
 BladeRf::BladeRf(const std::string& serial) {
     require_matching_library();
-    info_ = find_device(serial);
+    device_info_ = find_device(serial);
     open();
-    capabilities_ = read_capabilities(device_.get(), info_);
+    info_ = {.model = is_micro(device_.get()) ? "bladeRF 2.0 micro" : "bladeRF",
+             .serial = device_info_.serial};
+    limits_ = read_limits(device_.get());
 }
 
 // Opens the board, or returns it to a pristine state.
@@ -127,35 +134,35 @@ BladeRf::BladeRf(const std::string& serial) {
 void BladeRf::open() {
     config_.reset();
     tunes_.clear();
-    hops_.clear();
+    tunings_.clear();
     device_.reset();
 
     bladerf* device = nullptr;
-    check(bladerf_open_with_devinfo(&device, &info_), "open the bladeRF");
+    check(bladerf_open_with_devinfo(&device, &device_info_), "open the bladeRF");
     device_.reset(device, &bladerf_close);
     if (check(bladerf_is_fpga_configured(device), "query the FPGA") == 0) {
-        throw RadioError("the bladeRF has no FPGA image loaded");
+        throw RadioError("The bladeRF has no FPGA image loaded.");
     }
 }
 
-bool BladeRf::needs_reopening(const RxConfig& config, std::span<const std::uint64_t> hops) const {
+bool BladeRf::needs_reopening(const RxConfig& config,
+                              std::span<const std::uint64_t> tunings) const {
     if (!config_) {
         return false;
     }
     const bool reconfigured = !same_signal(*config_, config);
     if (tunes_.empty()) {
-        return reconfigured && config_->sample_rate > capabilities_.native_sample_rate;
+        return reconfigured && config_->sample_rate > limits_.native_sample_rate;
     }
     const auto unknown = [this](std::uint64_t hz) { return !tunes_.contains(hz); };
-    const auto missing = static_cast<std::size_t>(std::ranges::count_if(hops, unknown));
-    const bool exhausted =
-        capabilities_.max_hops && tunes_.size() + missing > *capabilities_.max_hops;
-    return reconfigured || hops.empty() || exhausted;
+    const auto missing = static_cast<std::size_t>(std::ranges::count_if(tunings, unknown));
+    const bool exhausted = limits_.max_tunings && tunes_.size() + missing > *limits_.max_tunings;
+    return reconfigured || tunings.empty() || exhausted;
 }
 
-void BladeRf::configure(const RxConfig& config, std::span<const std::uint64_t> hops,
+void BladeRf::configure(const RxConfig& config, std::span<const std::uint64_t> tunings,
                         const Progress& progress) {
-    if (needs_reopening(config, hops)) {
+    if (needs_reopening(config, tunings)) {
         open();
     }
     if (!config_ || !same_signal(*config_, config)) {
@@ -163,18 +170,18 @@ void BladeRf::configure(const RxConfig& config, std::span<const std::uint64_t> h
     }
     config_ = config;
 
-    hops_.clear();
-    for (const std::uint64_t hz : hops) {
+    tunings_.clear();
+    for (const std::uint64_t hz : tunings) {
         if (!tunes_.contains(hz)) {
             tunes_[hz] = save_quick_tune(hz);
         }
-        hops_.push_back({hz, tunes_[hz]});
-        progress(hops_.size());
+        tunings_.push_back({hz, tunes_[hz]});
+        progress(tunings_.size());
     }
 }
 
 void BladeRf::apply(const RxConfig& config) {
-    if (config.sample_rate > capabilities_.native_sample_rate) {
+    if (config.sample_rate > limits_.native_sample_rate) {
         check(bladerf_enable_feature(device_.get(), BLADERF_FEATURE_OVERSAMPLE, true),
               "enable oversampling");
     }
@@ -207,9 +214,9 @@ void BladeRf::tune(std::uint64_t hz) {
     check(bladerf_set_frequency(device_.get(), RX, hz), "tune");
 }
 
-bool BladeRf::schedule_hop(std::size_t hop, std::uint64_t timestamp) {
-    auto& [frequency, tune] = hops_[hop];
-    const int status = bladerf_schedule_retune(device_.get(), RX, timestamp, frequency, &tune);
+bool BladeRf::schedule_tuning(std::size_t tuning, std::uint64_t timestamp) {
+    auto& [frequency, state] = tunings_[tuning];
+    const int status = bladerf_schedule_retune(device_.get(), RX, timestamp, frequency, &state);
     if (status == BLADERF_ERR_QUEUE_FULL) {
         return false;
     }
@@ -244,7 +251,7 @@ void BladeRf::stop() {
     }
     const auto stream = std::move(stream_);
     stream->stop();
-    if (!hops_.empty()) {
+    if (!tunings_.empty()) {
         check(bladerf_cancel_scheduled_retunes(device_.get(), RX), "cancel retunes");
     }
 }

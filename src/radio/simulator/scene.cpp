@@ -6,7 +6,7 @@
 #include <numbers>
 #include <variant>
 
-#include "dsp/fft.hpp"
+#include "specan/core/dsp/fft.hpp"
 
 namespace specan {
 namespace {
@@ -169,21 +169,20 @@ const std::vector<Scene::Emitter>& emitters() {
 // Noise confined to the part of the emitter's band that is in view.
 std::vector<std::complex<float>> modulated(const Scene::Emitter& emitter, double offset,
                                            double sample_rate, Random& random) {
-    static const Fft fft(LOOP_SIZE, Fft::Direction::backward);
+    Fft fft(LOOP_SIZE, FftDirection::inverse);
+    const auto spectrum = fft.input();
 
     const double bin = sample_rate / LOOP_SIZE;
     const double occupied = std::max(emitter.bandwidth() / bin, 1.0);
     const float level = amplitude(emitter.level) / static_cast<float>(std::sqrt(occupied));
 
-    ComplexVector spectrum(LOOP_SIZE);
     for (std::size_t n = 0; n < LOOP_SIZE; ++n) {
         const double index = static_cast<double>(n) - (n < LOOP_SIZE / 2 ? 0.0 : LOOP_SIZE);
-        if (std::abs(index * bin - offset) <= emitter.bandwidth() / 2.0) {
-            spectrum[n] = random.normal() * level;
-        }
+        const bool occupied_bin = std::abs(index * bin - offset) <= emitter.bandwidth() / 2.0;
+        spectrum[n] = occupied_bin ? random.normal() * level : 0.0F;
     }
-    ComplexVector loop(LOOP_SIZE);
-    fft.execute(spectrum, loop);
+    fft.execute();
+    const auto loop = fft.output();
     return {loop.begin(), loop.end()};
 }
 

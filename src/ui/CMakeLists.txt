@@ -1,27 +1,16 @@
-include(EmbedFiles)
-embed_files(specan_assets
-    ${PROJECT_SOURCE_DIR}/assets/Roboto-Regular.ttf
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/density.frag
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/raster.vert
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/waterfall.frag
+add_library(bladerf-ui STATIC
+  bladerf_receiver.cpp
+  gain_panel.cpp
+  radio_settings.cpp
+  sweep_panel.cpp
 )
+specan_configure_target(bladerf-ui)
+set_target_properties(bladerf-ui PROPERTIES AUTOMOC ON)
+target_link_libraries(bladerf-ui PUBLIC bladerf-engine specan::ui)
 
-add_library(specan_ui STATIC
-    app.cpp
-    colormap.cpp
-    controls.cpp
-    density_view.cpp
-    main_window.cpp
-    markers.cpp
-    raster.cpp
-    scale.cpp
-    spectrum_plot.cpp
-    theme.cpp
-    traces.cpp
-    units.cpp
-    waterfall_view.cpp
-)
-target_link_libraries(specan_ui
-    PUBLIC specan_options specan_engine imgui PkgConfig::EPOXY
-    PRIVATE specan_assets glfw
-)
+add_executable(${PROJECT_NAME} main.cpp)
+specan_configure_target(${PROJECT_NAME})
+set_target_properties(${PROJECT_NAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
+target_compile_definitions(${PROJECT_NAME} PRIVATE SPECAN_VERSION="${PROJECT_VERSION}")
+target_link_libraries(${PROJECT_NAME} PRIVATE bladerf-ui)
+install(TARGETS ${PROJECT_NAME})

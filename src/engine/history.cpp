@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cassert>
 
+#include "specan/core/dsp/kernels.hpp"
+
 namespace specan {
 
 void History::push(const Block& block) {
@@ -18,6 +20,7 @@ void History::push(const Block& block) {
             runs_.push_back(Run(format_, start));
         }
         runs_.back().messages_.push_back({block, offset});
+        received_ += format_.samples_per_message();
     }
 }
 
@@ -40,27 +43,43 @@ void History::discard_before(std::uint64_t position) {
     }
 }
 
-void History::Run::load(SpectrumEstimator& estimator, std::uint64_t position) const {
-    assert(start() <= position && position + estimator.size() <= end());
+void History::Run::load(WindowedFft& fft, std::uint64_t position) const {
+    visit(position, position + fft.size(),
+          [&fft](std::size_t offset, auto samples) { fft.load(offset, samples); });
+}
+
+SignalLevel History::Run::level(std::uint64_t begin, std::uint64_t end) const {
+    SignalLevel level;
+    visit(begin, end, [&level](std::size_t /*offset*/, auto samples) {
+        level.mean += kernels::mean(samples) * static_cast<float>(samples.size());
+        level.peak = std::max(level.peak, kernels::peak_magnitude(samples));
+    });
+    level.mean /= static_cast<float>(end - begin);
+    return level;
+}
+
+template <typename Visitor>
+void History::Run::visit(std::uint64_t begin, std::uint64_t end, const Visitor& visit) const {
+    assert(start() <= begin && end <= this->end());
     switch (format_.sample) {
     case SampleFormat::sc16_q11:
-        return load_as<std::int16_t>(estimator, position);
+        return visit_as<WideIqSample>(begin, end, visit);
     case SampleFormat::sc8_q7:
-        return load_as<std::int8_t>(estimator, position);
+        return visit_as<IqSample>(begin, end, visit);
     }
 }
 
-template <typename T>
-void History::Run::load_as(SpectrumEstimator& estimator, std::uint64_t position) const {
-    std::size_t index = (position - start_) / samples_per_message_;
-    std::size_t skipped = (position - start_) % samples_per_message_;
-    for (std::size_t loaded = 0; loaded < estimator.size(); ++index) {
+template <typename Sample, typename Visitor>
+void History::Run::visit_as(std::uint64_t begin, std::uint64_t end, const Visitor& visit) const {
+    std::size_t index = (begin - start_) / samples_per_message_;
+    std::size_t skipped = (begin - start_) % samples_per_message_;
+    for (std::uint64_t position = begin; position < end; ++index) {
         const Message& message = messages_[index];
         const auto bytes = message.block.bytes().subspan(message.offset, format_.message_bytes);
-        const auto samples = samples_of<T>(bytes).subspan(skipped);
-        const std::size_t count = std::min(samples.size(), estimator.size() - loaded);
-        estimator.load(loaded, samples.first(count));
-        loaded += count;
+        const auto samples = samples_of<Sample>(bytes).subspan(skipped);
+        const auto piece = samples.first(std::min<std::uint64_t>(samples.size(), end - position));
+        visit(position - begin, piece);
+        position += piece.size();
         skipped = 0;
     }
 }

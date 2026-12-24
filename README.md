@@ -1,53 +1,61 @@
-# bladeRF spectrum analyzer
+# bladeRF Specan
 
-A real-time and sweeping spectrum analyzer for the bladeRF x40, x115 and 2.0 micro.
+A native spectrum analyzer for the [bladeRF](https://www.nuand.com) x40, x115 and 2.0 micro.
 
-- **Real time** up to 55 MHz with 12-bit samples, or 98 MHz with 8-bit samples on the 2.0 micro. Every sample is processed.
-- **Sweeps** of any width. Retunes are scheduled in the FPGA, so hops do not wait for USB round trips.
-- Density and waterfall displays, average and hold traces, markers.
+- Receives up to 55 MHz in real time with 12-bit samples, or 98 MHz with 8-bit samples on the 2.0 micro, without gaps
+- Sweeps everything beyond that. The FPGA retunes at exact samples, so a sweep never waits for USB
+- Live, average, max hold and min hold traces, waterfall, zoom, peak labels
+- Several frequency ranges side by side
+- Marks the bands of cellular networks, Wi-Fi, broadcast, aviation and others for the US and Europe, and scans only those if you like
+- Records at full resolution and plays back with seeking
 
-The span decides the mode: it is observed in real time if it fits, and swept otherwise.
+So far it has only run against a simulated radio and a stand-in for libbladeRF, not against a real board.
 
 ## Building
 
-Requires CMake 3.25, a C++23 compiler (tested with GCC 15), libbladeRF 2.5, FFTW, GLFW, libepoxy and doctest. On Ubuntu or Debian:
+You need CMake 3.21, a C++20 compiler, Qt 6.8, libbladeRF 2.5 and FFTW 3. On Ubuntu 26.04, the only system tested so far:
 
 ```sh
-sudo apt install cmake ninja-build pkg-config doctest-dev \
-    libbladerf-dev libfftw3-dev libglfw3-dev libepoxy-dev
-cmake --preset release
-cmake --build --preset release
-ctest --preset release
+git submodule update --init
+sudo apt install build-essential cmake pkg-config qt6-base-dev qt6-base-private-dev \
+    qt6-shadertools-dev libbladerf-dev libfftw3-dev catch2
+
+cmake -B build
+cmake --build build -j"$(nproc)"
+ctest --test-dir build
 ```
+
+| Option | Default | |
+| --- | --- | --- |
+| `SPECAN_BUILD_GUI` | `ON` | Without it, Qt is not needed |
+| `SPECAN_BUILD_TESTS` | `ON` | Without it, Catch2 is not needed |
+| `SPECAN_BUILD_BENCH` | `OFF` | Builds `bladerf-throughput` |
+| `SPECAN_SANITIZE` | | For example `thread` or `address,undefined` |
 
 ## Usage
 
 ```sh
-build/release/bladerf-specan
-build/release/bladerf-specan --center 2.44G --span 80M
-build/release/bladerf-specan --simulate    # no hardware needed
+./build/bladerf-specan
+./build/bladerf-specan --simulate    # no hardware needed
 ```
 
 8-bit samples need FPGA image 0.15 or newer.
 
-| Input | Action |
-|---|---|
-| Drag, scroll | Move, zoom |
-| Click | Place a marker on the nearest signal |
-| `P` | Marker to the strongest signal |
-| `F` | Fit levels |
-| `C` | Clear traces and history |
-| `Space` | Pause |
+Recordings go to `bladeRF Specan` in your documents folder. Open one from the toolbar or with `bladerf-specan FILE`. [hackrf-specan](https://github.com/kethan1/hackrf-specan) reads them too.
 
-Levels are relative to full scale (dBFS), not calibrated power.
+Scroll to zoom, drag to pan, and double-click to see everything again.
 
-## Structure
+Levels are relative to full scale, not calibrated power.
 
-| Directory | Purpose |
-|---|---|
-| `src/dsp` | Spectrum estimation |
-| `src/radio` | The bladeRF and a simulated one |
-| `src/engine` | Planning, acquisition and processing |
-| `src/ui` | User interface |
+## Code
 
-The `asan` and `tsan` presets build with sanitizers. `cmake --build --preset release --target throughput` builds a benchmark.
+Each layer only uses the ones below it.
+
+| Directory | |
+| --- | --- |
+| `src/ui` | The controls of the bladeRF |
+| `src/engine` | Planning, scheduling of retunes, processing on several threads |
+| `src/radio` | bladeRF and simulated radio |
+| `extern/specan` | Signal processing, display, recordings and most of the window, [shared](https://github.com/kethan1/specan) with hackrf-specan |
+
+Run `./format.sh` before you commit.

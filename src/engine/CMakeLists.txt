@@ -1,12 +1,13 @@
-add_library(specan_engine STATIC
-    engine.cpp
-    frame_team.cpp
-    history.cpp
-    hop_scheduler.cpp
-    output.cpp
-    plan.cpp
-    realtime_processor.cpp
-    sweep_processor.cpp
-    task_pool.cpp
+add_library(bladerf-engine STATIC
+  analyzer.cpp
+  engine.cpp
+  history.cpp
+  processor.cpp
+  realtime_processor.cpp
+  sweep_plan.cpp
+  sweep_processor.cpp
+  task_pool.cpp
+  tuning_scheduler.cpp
 )
-target_link_libraries(specan_engine PUBLIC specan_options specan_dsp specan_radio)
+specan_configure_target(bladerf-engine)
+target_link_libraries(bladerf-engine PUBLIC bladerf-radio)

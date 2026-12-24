@@ -24,15 +24,15 @@ struct alignas(64) Message {
 };
 using Buffer = std::vector<Message>;
 
-template <typename T>
+template <typename Sample>
 void quantize(std::span<const std::complex<float>> signal, float full_scale,
-              std::span<Iq<T>> samples) {
+              std::span<Sample> samples) {
     // Rounds half up without the library call std::round needs.
     constexpr int OFFSET = 1 << 15;
     const float limit = full_scale - 1.0F;
     const auto convert = [&](float value) {
         const float scaled = std::clamp(value * full_scale, -limit, limit);
-        return static_cast<T>(static_cast<int>(scaled + OFFSET + 0.5F) - OFFSET);
+        return static_cast<decltype(Sample::i)>(static_cast<int>(scaled + OFFSET + 0.5F) - OFFSET);
     };
     for (std::size_t n = 0; n < samples.size(); ++n) {
         samples[n] = {convert(signal[n].real()), convert(signal[n].imag())};
@@ -155,10 +155,11 @@ class Simulator::Generator {
 
         const std::span<std::byte> bytes(message.bytes);
         write_timestamp(bytes, position_ / samples_per_tick_);
+        const auto limit = static_cast<float>(full_scale(config_.format));
         if (config_.format == SampleFormat::sc16_q11) {
-            quantize(signal, full_scale(config_.format), samples_of<std::int16_t>(bytes));
+            quantize(signal, limit, samples_of<WideIqSample>(bytes));
         } else {
-            quantize(signal, full_scale(config_.format), samples_of<std::int8_t>(bytes));
+            quantize(signal, limit, samples_of<IqSample>(bytes));
         }
         position_ += samples_per_message_;
     }
@@ -175,29 +176,17 @@ class Simulator::Generator {
     std::uint64_t position_ = 0;
 };
 
-Simulator::Simulator()
-    : capabilities_{.model = "Simulated bladeRF",
-                    .serial = "simulator",
-                    .frequency = {70e6, 6e9},
-                    .min_gain = -15,
-                    .max_gain = 60,
-                    .bandwidth = 56e6,
-                    .min_sample_rate = 520'834,
-                    .native_sample_rate = 61'440'000,
-                    .wide_sample_rate = 61'440'000,
-                    .narrow_sample_rate = 122'880'000,
-                    .max_hops = 256},
-      tuner_(std::make_shared<Tuner>()) {}
+Simulator::Simulator() : tuner_(std::make_shared<Tuner>()) {}
 
 Simulator::~Simulator() {
     stop();
 }
 
-void Simulator::configure(const RxConfig& config, std::span<const std::uint64_t> hops,
+void Simulator::configure(const RxConfig& config, std::span<const std::uint64_t> tunings,
                           const Progress& progress) {
     config_ = config;
-    hops_.assign(hops.begin(), hops.end());
-    progress(hops.size());
+    tunings_.assign(tunings.begin(), tunings.end());
+    progress(tunings.size());
 }
 
 void Simulator::set_gain(Gain gain) {
@@ -209,8 +198,8 @@ void Simulator::tune(std::uint64_t hz) {
     tuner_->schedule(now, hz, now);
 }
 
-bool Simulator::schedule_hop(std::size_t hop, std::uint64_t timestamp) {
-    return tuner_->schedule(timestamp * samples_per_tick(), hops_[hop], position());
+bool Simulator::schedule_tuning(std::size_t tuning, std::uint64_t timestamp) {
+    return tuner_->schedule(timestamp * samples_per_tick(), tunings_[tuning], position());
 }
 
 std::uint64_t Simulator::timestamp() {
@@ -226,7 +215,7 @@ std::uint64_t Simulator::position() const {
 }
 
 std::uint64_t Simulator::samples_per_tick() const {
-    return config_.sample_rate > capabilities_.native_sample_rate ? 2 : 1;
+    return config_.sample_rate > limits_.native_sample_rate ? 2 : 1;
 }
 
 Stream Simulator::start() {

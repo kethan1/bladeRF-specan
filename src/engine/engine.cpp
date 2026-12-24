@@ -3,11 +3,12 @@
 #include <algorithm>
 #include <atomic>
 #include <exception>
+#include <format>
 #include <utility>
 
-#include "engine/hop_scheduler.hpp"
 #include "engine/realtime_processor.hpp"
 #include "engine/sweep_processor.hpp"
+#include "engine/tuning_scheduler.hpp"
 
 namespace specan {
 namespace {
@@ -19,6 +20,7 @@ using std::chrono::seconds;
 constexpr seconds RETRY_INTERVAL(1);
 constexpr seconds FIRST_BLOCK_TIMEOUT(2);
 constexpr milliseconds HEALTH_CHECK_INTERVAL(200);
+constexpr std::chrono::hours FOREVER(1);
 
 // Leaves two cores to the receive and display threads.
 std::size_t processing_threads() {
@@ -34,8 +36,7 @@ class RunningRadio {
         const auto clock =
             block ? SampleClock::calibrate(stream_.format, block->bytes()) : std::nullopt;
         if (!clock) {
-            radio_.stop();
-            throw_stalled();
+            fail();
         }
         first_ = *block;
         clock_ = clock;
@@ -61,24 +62,20 @@ class RunningRadio {
     // Reports why no more samples arrive.
     [[noreturn]] void fail() {
         stop();
-        throw_stalled();
+        throw RadioError("The bladeRF stopped delivering samples.");
     }
 
-    const Stream& stream() const {
+    [[nodiscard]] const Stream& stream() const {
         return stream_;
     }
-    const Block& first_block() const {
+    [[nodiscard]] const Block& first_block() const {
         return first_;
     }
-    SampleClock clock() const {
+    [[nodiscard]] SampleClock clock() const {
         return *clock_;
     }
 
   private:
-    [[noreturn]] static void throw_stalled() {
-        throw RadioError("the radio stopped delivering samples");
-    }
-
     Radio& radio_;
     Stream stream_;
     Block first_;
@@ -89,192 +86,252 @@ class RunningRadio {
 // Runs a processor on its own thread and tells when it is done.
 class ProcessorThread {
   public:
-    template <typename Run> void start(Run run) {
-        thread_ = std::jthread([this, run = std::move(run)] {
-            run();
-            finished_ = true;
+    void start(Processor& processor, const Block& first) {
+        thread_ = std::jthread([this, &processor, first] {
+            try {
+                processor.run(first);
+            } catch (...) {
+                error_ = std::current_exception();
+            }
+            is_finished_ = true;
         });
     }
 
-    bool finished() const {
-        return finished_;
+    [[nodiscard]] bool is_finished() const {
+        return is_finished_;
+    }
+    // Only once the processor has finished.
+    void rethrow_error() const {
+        if (error_) {
+            std::rethrow_exception(error_);
+        }
     }
 
   private:
-    std::atomic<bool> finished_ = false;
+    std::exception_ptr error_;
+    std::atomic<bool> is_finished_ = false;
     std::jthread thread_;
 };
 
+Gain supported(Gain gain, const RadioLimits& radio) {
+    return gain ? Gain(std::clamp(*gain, radio.min_gain, radio.max_gain)) : gain;
+}
+
 } // namespace
 
-Engine::Engine(Settings settings, Connect connect, Notify notify)
-    : settings_(std::move(settings)), connect_(std::move(connect)), notify_(std::move(notify)),
-      publisher_(notify_), pool_(processing_threads()), worker_([this] { run(); }) {}
-
-Engine::~Engine() {
-    changes_.close();
+Engine::Engine(Connect connect, SpectrumConsumer& consumer, std::function<void()> on_status_change)
+    : connect_(std::move(connect)), consumer_(consumer),
+      on_status_change_(std::move(on_status_change)), pool_(processing_threads()) {
+    configure({});
+    thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
-void Engine::apply(Settings settings) {
-    changes_.push(std::move(settings));
+void Engine::submit(const std::function<void(Request&)>& change) {
+    {
+        const std::lock_guard lock(mutex_);
+        change(request_);
+        has_new_request_ = true;
+    }
+    wake_.notify_one();
 }
 
-std::shared_ptr<const Spectrum> Engine::next_spectrum(milliseconds timeout) {
-    return publisher_.spectra().pop_for(timeout).value_or(nullptr);
+void Engine::configure(const SweepConfig& config) {
+    submit([&config](Request& request) {
+        request.plan = std::make_shared<const SweepPlan>(make_sweep_plan(config, request.radio));
+        request.config = config;
+    });
 }
 
-void Engine::run() {
-    do {
-        report(Status::Connecting{});
-        try {
-            operate();
-            return;
-        } catch (const std::exception& error) {
-            report(Status::Failed{error.what()});
+void Engine::set_gain(Gain gain) {
+    submit([gain](Request& request) { request.gain = gain; });
+}
+
+void Engine::start() {
+    submit([](Request& request) { request.running = true; });
+}
+
+void Engine::stop() {
+    submit([](Request& request) { request.running = false; });
+}
+
+void Engine::refresh() {
+    {
+        const std::lock_guard lock(mutex_);
+        must_refresh_ = true;
+    }
+    wake_.notify_one();
+}
+
+std::shared_ptr<const SweepPlan> Engine::plan() const {
+    const std::lock_guard lock(mutex_);
+    return request_.plan;
+}
+
+EngineStatus Engine::status() const {
+    const std::lock_guard lock(mutex_);
+    return status_;
+}
+
+ProcessingStats Engine::take_stats() {
+    return stats_.take();
+}
+
+void Engine::run(const std::stop_token& stop) {
+    std::unique_ptr<Radio> radio;
+    while (!stop.stop_requested()) {
+        const Request request = take_request();
+        if (!request.running) {
+            set_status(EngineState::stopped);
+            idle(stop, FOREVER);
+            continue;
         }
-    } while (wait_for_change(RETRY_INTERVAL) != Change::closed);
-}
-
-void Engine::operate() {
-    const auto radio = connect_();
-    board_.update([&](Status& status) { status.radio = radio->capabilities(); });
-
-    auto flow = Flow::proceed;
-    while (flow == Flow::proceed) {
-        const auto plan = make_plan(settings_, radio->capabilities());
-        board_.update([&](Status& status) {
-            status.plan = plan ? std::optional(*plan) : std::nullopt;
-            status.performance.reset();
-        });
-        if (!plan) {
-            report(Status::Failed{plan.error()});
-            auto change = Change::none;
-            while (change == Change::none) {
-                change = wait_for_change(RETRY_INTERVAL);
+        try {
+            if (radio == nullptr) {
+                if (status().state != EngineState::searching) {
+                    set_status(EngineState::searching, "Looking for a bladeRF.");
+                }
+                radio = connect_();
             }
-            flow = change == Change::closed ? Flow::exit : Flow::proceed;
-        } else if (const auto* realtime = std::get_if<RealtimePlan>(&*plan)) {
-            flow = observe(*radio, *realtime);
-        } else {
-            flow = sweep(*radio, std::get<SweepPlan>(*plan));
+            if (request.radio != radio->limits()) {
+                plan_for(*radio);
+                continue;
+            }
+            measure(*radio, request, stop);
+        } catch (const PlanError& error) {
+            set_status(EngineState::searching, error.what());
+            idle(stop, FOREVER);
+        } catch (const std::exception& error) {
+            radio.reset();
+            set_status(EngineState::searching, error.what());
+            idle(stop, RETRY_INTERVAL);
         }
     }
 }
 
-Engine::Flow Engine::observe(Radio& radio, const RealtimePlan& plan) {
-    // Preparing the analysis takes a while, so it has to happen first.
-    RealtimeProcessor::Config config(plan, settings_);
-    radio.configure(plan.rx, {}, [](std::size_t) {});
-    radio.tune(plan.center);
-    radio.set_gain(settings_.gain);
+Engine::Request Engine::take_request() {
+    const std::lock_guard lock(mutex_);
+    has_new_request_ = false;
+    return request_;
+}
+
+bool Engine::wait_for_request(const std::stop_token& stop, std::chrono::microseconds timeout) {
+    std::unique_lock lock(mutex_);
+    return wake_.wait_for(lock, stop, timeout, [this] { return has_new_request_; });
+}
+
+void Engine::idle(const std::stop_token& stop, milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    for (;;) {
+        refresh_if_asked();
+        std::unique_lock lock(mutex_);
+        const bool woken = wake_.wait_until(lock, stop, deadline,
+                                            [this] { return has_new_request_ || must_refresh_; });
+        if (!woken || has_new_request_) {
+            return;
+        }
+    }
+}
+
+void Engine::refresh_if_asked() {
+    bool must_refresh = false;
+    {
+        const std::lock_guard lock(mutex_);
+        must_refresh = std::exchange(must_refresh_, false);
+    }
+    if (must_refresh) {
+        consumer_.flush(std::chrono::steady_clock::now());
+    }
+}
+
+void Engine::set_status(EngineState state, std::string message) {
+    {
+        const std::lock_guard lock(mutex_);
+        status_.state = state;
+        status_.message = std::move(message);
+    }
+    if (on_status_change_) {
+        on_status_change_();
+    }
+}
+
+// The settings stay as they are if the radio does not support them, but it will not be started.
+void Engine::plan_for(const Radio& radio) {
+    submit([&radio](Request& request) {
+        auto plan =
+            std::make_shared<const SweepPlan>(make_sweep_plan(request.config, radio.limits()));
+        request.plan = std::move(plan);
+        request.radio = radio.limits();
+    });
+}
+
+void Engine::measure(Radio& radio, const Request& request, const std::stop_token& stop) {
+    {
+        const std::lock_guard lock(mutex_);
+        status_.radio = radio.info();
+    }
+    set_status(EngineState::starting);
+
+    // Takes a while, so it has to happen before the stream starts.
+    Analyzer analyzer(*request.plan, pool_);
+    prepare(radio, request);
+    consumer_.begin(request.plan);
 
     // Declared in this order so that the radio stops before its processor is waited for.
-    RealtimeProcessor::Events events;
-    std::optional<RealtimeProcessor> processor;
-    ProcessorThread thread;
-    RunningRadio running(radio);
-    const SampleClock clock = running.clock();
-
-    processor.emplace(config, running.stream(), clock, pool_, publisher_, board_);
-    thread.start([&, first = running.first_block()] { processor->run(first, events); });
-    report(Status::Running{});
-
-    for (;;) {
-        switch (wait_for_change(HEALTH_CHECK_INTERVAL)) {
-        case Change::closed:
-            running.stop();
-            return Flow::exit;
-        case Change::none:
-            if (thread.finished()) {
-                running.fail();
-            }
-            continue;
-        case Change::settings:
-            break;
-        }
-
-        const auto updated = make_plan(settings_, radio.capabilities());
-        const auto* next = updated ? std::get_if<RealtimePlan>(&*updated) : nullptr;
-        if (next == nullptr || next->rx != plan.rx) {
-            running.stop();
-            return Flow::proceed;
-        }
-        const std::uint64_t center = config.plan.center;
-        const bool gain_changed = settings_.gain != config.settings.gain;
-        config = {*next, settings_, config};
-        if (gain_changed) {
-            radio.set_gain(settings_.gain);
-        }
-        std::uint64_t resume = 0;
-        if (next->center != center) {
-            events.push(RealtimeProcessor::Hold{clock.samples(radio.timestamp())});
-            radio.tune(next->center);
-            resume = clock.samples(radio.timestamp()) + settle_samples(settings_, next->rx);
-        }
-        events.push(RealtimeProcessor::Resume{resume, config});
-        board_.update([&](Status& status) { status.plan = *next; });
-    }
-}
-
-Engine::Flow Engine::sweep(Radio& radio, const SweepPlan& plan) {
-    const SpectrumEstimator estimator(plan.fft_size, settings_.window, full_scale(plan.rx.format));
-    std::vector<std::uint64_t> hops;
-    hops.reserve(plan.hops.size());
-    std::ranges::transform(plan.hops, std::back_inserter(hops), &SweepPlan::Hop::center);
-
-    report(Status::Preparing{0, hops.size()});
-    radio.configure(plan.rx, hops,
-                    [&](std::size_t done) { report(Status::Preparing{done, hops.size()}); });
-    radio.set_gain(settings_.gain);
-
     Channel<Dwell> dwells;
-    std::optional<SweepProcessor> processor;
+    std::unique_ptr<Processor> processor;
+    std::optional<TuningScheduler> scheduler;
     ProcessorThread thread;
     RunningRadio running(radio);
 
-    processor.emplace(plan, settings_, estimator, running.stream(), running.clock(), pool_,
-                      publisher_, board_);
-    thread.start([&, first = running.first_block()] { processor->run(first, dwells); });
-    report(Status::Running{});
+    const SweepPlan& plan = *request.plan;
+    if (plan.is_realtime()) {
+        processor = std::make_unique<RealtimeProcessor>(plan, analyzer, running.stream(),
+                                                        running.clock(), consumer_, stats_);
+    } else {
+        processor = std::make_unique<SweepProcessor>(plan, analyzer, running.stream(),
+                                                     running.clock(), consumer_, stats_, dwells);
+        scheduler.emplace(plan, running.clock(), radio, dwells);
+    }
+    thread.start(*processor, running.first_block());
+    set_status(EngineState::running);
 
-    HopScheduler scheduler(plan, running.clock(), radio, dwells);
-    for (;;) {
-        const auto wait = scheduler.advance();
-        if (thread.finished()) {
+    Gain gain = request.gain;
+    while (!stop.stop_requested()) {
+        const auto pause = scheduler ? scheduler->advance() : HEALTH_CHECK_INTERVAL;
+        if (thread.is_finished()) {
+            thread.rethrow_error();
             running.fail();
         }
-        const Settings applied = settings_;
-        switch (wait_for_change(wait)) {
-        case Change::none:
+        if (!wait_for_request(stop, pause)) {
+            continue;
+        }
+        const Request latest = take_request();
+        if (!latest.running || latest.plan != request.plan) {
             break;
-        case Change::closed:
-            running.stop();
-            return Flow::exit;
-        case Change::settings:
-            if (!settings_.differs_only_in_gain_from(applied)) {
-                running.stop();
-                return Flow::proceed;
-            }
-            radio.set_gain(settings_.gain);
+        }
+        if (latest.gain != gain) {
+            gain = latest.gain;
+            radio.set_gain(supported(gain, radio.limits()));
         }
     }
+    running.stop();
 }
 
-Engine::Change Engine::wait_for_change(std::chrono::microseconds timeout) {
-    auto settings = changes_.pop_for(timeout);
-    if (!settings) {
-        return changes_.is_closed() ? Change::closed : Change::none;
+void Engine::prepare(Radio& radio, const Request& request) {
+    const SweepPlan& plan = *request.plan;
+    std::vector<std::uint64_t> frequencies;
+    if (!plan.is_realtime()) {
+        std::ranges::transform(plan.tunings, std::back_inserter(frequencies), &Tuning::center_hz);
     }
-    while (auto newer = changes_.try_pop()) {
-        settings = std::move(newer);
+    radio.configure(plan.rx, frequencies, [&](std::size_t done) {
+        set_status(EngineState::starting,
+                   std::format("{} of {} frequencies", done, frequencies.size()));
+        refresh_if_asked();
+    });
+    if (plan.is_realtime()) {
+        radio.tune(plan.tunings.front().center_hz);
     }
-    settings_ = std::move(*settings);
-    return Change::settings;
-}
-
-void Engine::report(decltype(Status::state) state) {
-    board_.update([&](Status& status) { status.state = std::move(state); });
-    notify_();
+    radio.set_gain(supported(request.gain, radio.limits()));
 }
 
 } // namespace specan

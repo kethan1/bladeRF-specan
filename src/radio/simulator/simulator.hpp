@@ -22,15 +22,18 @@ class Simulator final : public Radio {
     Simulator();
     ~Simulator() override;
 
-    [[nodiscard]] const Capabilities& capabilities() const override {
-        return capabilities_;
+    [[nodiscard]] const RadioInfo& info() const override {
+        return info_;
     }
-    void configure(const RxConfig& config, std::span<const std::uint64_t> hops,
+    [[nodiscard]] const RadioLimits& limits() const override {
+        return limits_;
+    }
+    void configure(const RxConfig& config, std::span<const std::uint64_t> tunings,
                    const Progress& progress) override;
     void set_gain(Gain gain) override;
     void tune(std::uint64_t hz) override;
-    bool schedule_hop(std::size_t hop, std::uint64_t timestamp) override;
-    std::uint64_t timestamp() override;
+    [[nodiscard]] bool schedule_tuning(std::size_t tuning, std::uint64_t timestamp) override;
+    [[nodiscard]] std::uint64_t timestamp() override;
     Stream start() override;
     void stop() override;
 
@@ -43,9 +46,10 @@ class Simulator final : public Radio {
     // Mimics the FPGA, whose counter advances every other oversampled sample.
     [[nodiscard]] std::uint64_t samples_per_tick() const;
 
-    Capabilities capabilities_;
+    RadioInfo info_{.model = "Simulated bladeRF", .serial = "0"};
+    RadioLimits limits_;
     RxConfig config_;
-    std::vector<std::uint64_t> hops_;
+    std::vector<std::uint64_t> tunings_;
     std::shared_ptr<Tuner> tuner_;
     std::optional<std::chrono::steady_clock::time_point> started_;
     std::shared_ptr<Channel<Block>> blocks_;

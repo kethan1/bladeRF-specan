@@ -29,20 +29,20 @@ void write_timestamp(std::span<std::byte> message, std::uint64_t timestamp) {
     std::memcpy(message.data() + TIMESTAMP_OFFSET, &timestamp, sizeof(timestamp));
 }
 
-template <typename T> std::span<const Iq<T>> samples_of(std::span<const std::byte> message) {
+template <typename Sample> std::span<const Sample> samples_of(std::span<const std::byte> message) {
     const auto payload = message.subspan(HEADER_BYTES);
-    return {reinterpret_cast<const Iq<T>*>(payload.data()), payload.size() / sizeof(Iq<T>)};
+    return {reinterpret_cast<const Sample*>(payload.data()), payload.size() / sizeof(Sample)};
 }
 
-template <typename T> std::span<Iq<T>> samples_of(std::span<std::byte> message) {
+template <typename Sample> std::span<Sample> samples_of(std::span<std::byte> message) {
     const auto payload = message.subspan(HEADER_BYTES);
-    return {reinterpret_cast<Iq<T>*>(payload.data()), payload.size() / sizeof(Iq<T>)};
+    return {reinterpret_cast<Sample*>(payload.data()), payload.size() / sizeof(Sample)};
 }
 
-template std::span<const Iq<std::int8_t>> samples_of(std::span<const std::byte>);
-template std::span<const Iq<std::int16_t>> samples_of(std::span<const std::byte>);
-template std::span<Iq<std::int8_t>> samples_of(std::span<std::byte>);
-template std::span<Iq<std::int16_t>> samples_of(std::span<std::byte>);
+template std::span<const IqSample> samples_of(std::span<const std::byte>);
+template std::span<const WideIqSample> samples_of(std::span<const std::byte>);
+template std::span<IqSample> samples_of(std::span<std::byte>);
+template std::span<WideIqSample> samples_of(std::span<std::byte>);
 
 std::optional<SampleClock> SampleClock::calibrate(const WireFormat& format,
                                                   std::span<const std::byte> block) {
