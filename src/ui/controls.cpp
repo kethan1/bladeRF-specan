@@ -212,26 +212,23 @@ ControlActions Controls::draw(Settings& settings, const Status& status, const Sp
 
 void Controls::draw_frequency(Settings& settings, const Span& bounds) {
     section("Frequency");
-    const Span span = settings.span;
-    double center = span.center();
-    if (frequency_input("Center", center)) {
-        settings.span = Span::around(center, span.width()).fit(bounds);
+    // Every field takes changes made by the ones before it into account.
+    Span& span = settings.span;
+    if (double center = span.center(); frequency_input("Center", center)) {
+        span = Span::around(center, span.width()).fit(bounds);
     }
-    double width = span.width();
-    if (frequency_input("Span", width)) {
-        settings.span = Span::around(span.center(), std::max(width, kMinSpan)).fit(bounds);
+    if (double width = span.width(); frequency_input("Span", width)) {
+        span = Span::around(span.center(), std::max(width, kMinSpan)).fit(bounds);
     }
-    double start = span.start;
-    if (frequency_input("Start", start)) {
-        settings.span = Span{start, std::max(span.stop, start + kMinSpan)}.fit(bounds);
+    if (double start = span.start; frequency_input("Start", start)) {
+        span = Span{start, std::max(span.stop, start + kMinSpan)}.fit(bounds);
     }
-    double stop = span.stop;
-    if (frequency_input("Stop", stop)) {
-        settings.span = Span{std::min(span.start, stop - kMinSpan), stop}.fit(bounds);
+    if (double stop = span.stop; frequency_input("Stop", stop)) {
+        span = Span{std::min(span.start, stop - kMinSpan), stop}.fit(bounds);
     }
     indent();
     if (ImGui::Button("Full range")) {
-        settings.span = bounds;
+        span = bounds;
     }
 }
 

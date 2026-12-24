@@ -78,7 +78,10 @@ void App::draw(float scale) {
     receive_spectra();
     handle_shortcuts();
     const Status status = engine_.status();
-    const Span bounds = tunable(status);
+    if (const Span bounds = tunable(status); bounds != bounds_) {
+        bounds_ = bounds;
+        settings_.span = settings_.span.fit(bounds);
+    }
 
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     const float panel = kPanelWidth * scale;
@@ -92,13 +95,13 @@ void App::draw(float scale) {
     const Rect plots{{kGutter * scale, kMargin * scale},
                      {size.x - panel - kMargin * scale, size.y - bar - kMargin * scale}};
     if (plots.width() > 1.0F && plots.height() > 1.0F) {
-        draw_plots(plots, bounds, scale);
+        draw_plots(plots, scale);
     }
 
     ImGui::SetCursorPos({size.x - panel, 0.0F});
     ImGui::BeginChild("controls", {panel, size.y - bar}, ImGuiChildFlags_AlwaysUseWindowPadding);
     const auto actions =
-        controls_.draw(settings_, status, bounds, {traces_, markers_, levels_, colors_});
+        controls_.draw(settings_, status, bounds_, {traces_, markers_, levels_, colors_});
     ImGui::EndChild();
     if (actions.clear) {
         clear();
@@ -166,7 +169,7 @@ void App::clear() {
     waterfall_.clear();
 }
 
-void App::draw_plots(const Rect& area, const Span& bounds, float scale) {
+void App::draw_plots(const Rect& area, float scale) {
     const float axis = kAxisHeight * scale;
     const float height = area.height() - axis;
     const float middle = std::round(area.min.y + height * split_);
@@ -174,8 +177,8 @@ void App::draw_plots(const Rect& area, const Span& bounds, float scale) {
     const Rect waterfall_area{{area.min.x, middle + axis}, area.max};
 
     drag_split({{area.min.x, middle}, {area.max.x, middle + axis}}, height);
-    auto pointer = navigate("spectrum", spectrum_area, bounds);
-    if (const auto below = navigate("waterfall", waterfall_area, bounds)) {
+    auto pointer = navigate("spectrum", spectrum_area);
+    if (const auto below = navigate("waterfall", waterfall_area)) {
         pointer = below;
     }
 
@@ -205,7 +208,7 @@ void App::drag_split(const Rect& handle, float height) {
     }
 }
 
-std::optional<float> App::navigate(const char* id, const Rect& area, const Span& bounds) {
+std::optional<float> App::navigate(const char* id, const Rect& area) {
     ImGui::SetCursorScreenPos(area.min);
     ImGui::InvisibleButton(id, {area.width(), area.height()});
     const bool hovered = ImGui::IsItemHovered();
@@ -219,14 +222,14 @@ std::optional<float> App::navigate(const char* id, const Rect& area, const Span&
     if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, kDragThreshold)) {
         const float distance = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0F).x;
         const double shift = -static_cast<double>(distance) * scale.per_pixel();
-        settings_.span = Span{dragged_.start + shift, dragged_.stop + shift}.fit(bounds);
+        settings_.span = Span{dragged_.start + shift, dragged_.stop + shift}.fit(bounds_);
     } else if (const float wheel = ImGui::GetIO().MouseWheel; hovered && wheel != 0.0F) {
         constexpr double kZoomPerStep = 1.25;
         const double width =
-            std::clamp(span.width() * std::pow(kZoomPerStep, -wheel), kMinSpan, bounds.width());
+            std::clamp(span.width() * std::pow(kZoomPerStep, -wheel), kMinSpan, bounds_.width());
         const double anchor = scale.value(pointer);
         const double start = anchor - (anchor - span.start) * width / span.width();
-        settings_.span = Span{start, start + width}.fit(bounds);
+        settings_.span = Span{start, start + width}.fit(bounds_);
     }
 
     const float moved = std::sqrt(ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left]);

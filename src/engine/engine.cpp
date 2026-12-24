@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <exception>
 #include <utility>
 
 #include "engine/hop_scheduler.hpp"
@@ -125,7 +126,7 @@ void Engine::run() {
         try {
             operate();
             return;
-        } catch (const RadioError& error) {
+        } catch (const std::exception& error) {
             report(Status::Failed{error.what()});
         }
     } while (wait_for_change(kRetryInterval) != Change::kClosed);

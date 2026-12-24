@@ -26,12 +26,12 @@ public:
 private:
     void receive_spectra();
     void handle_shortcuts();
-    void draw_plots(const Rect& area, const Span& bounds, float scale);
+    void draw_plots(const Rect& area, float scale);
     void draw_status_bar(const Status& status) const;
 
     /// Drag to move the span, scroll to zoom, click to place a marker. Returns the
     /// position of the pointer while it is over the area.
-    std::optional<float> navigate(const char* id, const Rect& area, const Span& bounds);
+    std::optional<float> navigate(const char* id, const Rect& area);
     /// Lets the labels between the plots be dragged to resize them.
     void drag_split(const Rect& handle, float height);
     void clear();
@@ -39,6 +39,8 @@ private:
     Settings settings_;
     /// Settings the engine knows about.
     Settings applied_;
+    /// Frequencies the radio can be tuned to.
+    Span bounds_;
     bool paused_ = false;
     Controls controls_;
     Traces traces_;
