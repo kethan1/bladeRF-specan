@@ -8,3 +8,6 @@ endfunction()
 
 specan_test(dsp_test dsp_test.cpp)
 target_link_libraries(dsp_test PRIVATE specan_dsp)
+
+specan_test(radio_test radio_test.cpp)
+target_link_libraries(radio_test PRIVATE specan_radio)
