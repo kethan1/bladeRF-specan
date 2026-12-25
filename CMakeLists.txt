@@ -19,6 +19,7 @@ if (NOT EXISTS ${PROJECT_SOURCE_DIR}/extern/specan/CMakeLists.txt)
   message(FATAL_ERROR "The shared code is missing. Run: git submodule update --init")
 endif()
 list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/extern/specan/cmake)
+include(SpecanProgram)
 include(SpecanTarget)
 find_package(PkgConfig REQUIRED)
 
