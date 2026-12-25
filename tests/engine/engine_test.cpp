@@ -114,7 +114,8 @@ TEST_CASE("eight-bit samples double the real-time bandwidth", "[engine]") {
         return sweep.is_complete() && std::ranges::max(sweep.levels_db) > CARRIER_DB + 20.0;
     });
     REQUIRE(amplified.has_value());
-    check_carrier(*amplified, CARRIER_DB + GAIN - 30);
+    // The gain may have changed in the middle of that one.
+    check_carrier(receiver.next(), CARRIER_DB + GAIN - 30);
 }
 
 TEST_CASE("sweeps are seamless and free of retuning artifacts", "[engine]") {
@@ -179,9 +180,11 @@ TEST_CASE("the statistics add up", "[engine]") {
     const auto plan = receiver.engine.plan();
     const std::uint64_t segments = plan->dwell_samples / plan->segment_step();
     const std::uint64_t used = stats.results * segments * plan->segment_step();
-    CHECK(used <= stats.received + plan->dwell_samples);
+    // A result that is not finished yet, and the overlap with the segment after it.
+    const std::uint64_t waiting = plan->dwell_samples + plan->fft_size;
+    CHECK(used <= stats.received + waiting);
     if (stats.lost == 0) {
-        CHECK(used + plan->dwell_samples >= stats.received);
+        CHECK(used + waiting >= stats.received);
     }
     CHECK(stats.peak > 0.001F);
     CHECK(stats.peak < 0.1F);

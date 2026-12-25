@@ -26,7 +26,7 @@ const std::vector<std::string> NOTHING;
 constexpr std::uint64_t KHZ = 1'000;
 constexpr std::uint64_t MHZ = 1'000'000;
 
-std::unique_ptr<Radio> connect() {
+std::unique_ptr<Radio> open_fake() {
     return std::make_unique<BladeRf>();
 }
 
@@ -90,7 +90,9 @@ TEST_CASE("every board is driven by the rules", "[bladerf]") {
     fake_bladerf::behave_like(board);
     {
         test::SweepCollector collector;
-        Engine engine(connect, collector);
+        Engine engine(open_fake, collector);
+        // The default range could take a sweep, after which the board has to be opened again.
+        engine.configure(sweep_of({999'500 * KHZ, 1'004'500 * KHZ}));
         engine.start();
         for (const FrequencyRange range :
              {FrequencyRange{999'500 * KHZ, 1'004'500 * KHZ},
@@ -109,7 +111,7 @@ TEST_CASE("oversampling is entered and left cleanly", "[bladerf]") {
     fake_bladerf::behave_like({});
     {
         test::SweepCollector collector;
-        Engine engine(connect, collector);
+        Engine engine(open_fake, collector);
         engine.start();
         const FrequencyRange narrow{999'500 * KHZ, 1'004'500 * KHZ};
         for (const SweepConfig& config :
@@ -126,7 +128,7 @@ TEST_CASE("a full sweep fits into the quick tune slots", "[bladerf]") {
     fake_bladerf::behave_like({});
     {
         test::SweepCollector collector;
-        Engine engine(connect, collector);
+        Engine engine(open_fake, collector);
         engine.configure(sweep_of({1 * MHZ, 7000 * MHZ}));
         engine.start();
         CHECK(wrong_signals(engine, collector, sweep_of({1 * MHZ, 7000 * MHZ})) == NOTHING);
@@ -138,7 +140,7 @@ TEST_CASE("a full sweep fits into the quick tune slots", "[bladerf]") {
 TEST_CASE("the engine reconnects after the stream fails", "[bladerf]") {
     fake_bladerf::behave_like({.failure_seconds = 0.1});
     test::SweepCollector collector;
-    Engine engine(connect, collector);
+    Engine engine(open_fake, collector);
     engine.start();
     const auto deadline = std::chrono::steady_clock::now() + 20s;
     while (fake_bladerf::times_opened() < 3 && std::chrono::steady_clock::now() < deadline) {
@@ -148,9 +150,12 @@ TEST_CASE("the engine reconnects after the stream fails", "[bladerf]") {
 }
 
 TEST_CASE("errors explain themselves", "[bladerf]") {
-    fake_bladerf::behave_like({.library_minor = 6});
+    constexpr unsigned BUILT_FOR = (LIBBLADERF_API_VERSION >> 16U) & 0xffU;
+    constexpr unsigned INSTALLED = BUILT_FOR >= 6 ? 5 : 6;
+    fake_bladerf::behave_like({.library_minor = INSTALLED});
     CHECK(failure([] { BladeRf(); }) ==
-          "Built for libbladeRF 2.5, but 2.6 is installed. Please rebuild.");
+          std::format("Built for libbladeRF 2.{}, but 2.{} is installed. Please rebuild.",
+                      BUILT_FOR, INSTALLED));
 
     fake_bladerf::behave_like({});
     CHECK(failure([] { BladeRf("beef"); }) == "No bladeRF with serial number beef is connected.");

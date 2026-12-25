@@ -41,8 +41,12 @@ void require(bool condition, std::string rule) {
     }
 }
 
+// Sleeping can take much longer than such short durations.
 void pretend_to_work(std::chrono::microseconds duration) {
-    std::this_thread::sleep_for(duration);
+    const auto done = Clock::now() + duration;
+    while (Clock::now() < done) {
+        std::this_thread::yield();
+    }
 }
 
 } // namespace
@@ -222,8 +226,9 @@ int times_opened() {
 extern "C" {
 
 void bladerf_version(struct bladerf_version* version) {
+    constexpr unsigned MINOR = (LIBBLADERF_API_VERSION >> 16U) & 0xffU;
     *version = {.major = 2,
-                .minor = static_cast<std::uint16_t>(behavior.library_minor),
+                .minor = static_cast<std::uint16_t>(behavior.library_minor.value_or(MINOR)),
                 .patch = 0,
                 .describe = "fake"};
 }

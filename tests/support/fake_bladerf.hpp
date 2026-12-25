@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,7 +14,8 @@ inline constexpr float TONE_LEVEL = -20.0F;
 struct Behavior {
     bool classic = false;
     bool high_speed_usb = false;
-    unsigned library_minor = 5;
+    // The version that the tests were built for unless set.
+    std::optional<unsigned> library_minor = std::nullopt;
     // Time after which every stream fails, if positive.
     double failure_seconds = 0.0;
 };
