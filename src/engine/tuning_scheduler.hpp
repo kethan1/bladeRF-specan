@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "engine/precise_timers.hpp"
 #include "engine/sweep_plan.hpp"
 #include "radio/channel.hpp"
 #include "radio/radio.hpp"
@@ -40,6 +41,8 @@ class TuningScheduler {
     [[nodiscard]] std::uint64_t position_now();
     [[nodiscard]] std::uint64_t samples_in(std::chrono::duration<double> duration) const;
 
+    // The queue of the radio only lasts for a few milliseconds.
+    PreciseTimers precise_timers_;
     const SweepPlan& plan_;
     SampleClock clock_;
     Radio& radio_;
