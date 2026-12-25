@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, ci]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     name: Build
-    uses: kethan1/specan/.github/workflows/program.yml@ci
+    uses: kethan1/specan/.github/workflows/program.yml@main
     with:
       program: bladerf-specan
       radio: bladerf
